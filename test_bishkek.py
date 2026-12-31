@@ -80,10 +80,12 @@ class BishkekTests(unittest.TestCase):
 
     def test_receipt_ai_parse_and_vendor_totals(self):
         parsed = app.canteen_extra.parse_receipt_json(
-            '{"currency":"KGS","total":350,"vendor_name":"青菜行","items":[{"name":"土豆","qty":10,"unit":"kg","unit_price":20,"amount":200},{"name":"洋蔥","qty":5,"unit":"kg","unit_price":30,"amount":150}]}'
+            '{"currency":"KGS","total":350,"vendor_name":"青菜行","items":[{"name_original":"картофель","name_zh":"馬鈴薯","qty":10,"unit":"kg","unit_price":20,"amount":200},{"name_original":"лук","name_zh":"洋蔥","qty":5,"unit":"kg","unit_price":30,"amount":150}]}'
         )
         self.assertEqual(parsed["total"], 350)
         self.assertEqual(len(parsed["items"]), 2)
+        self.assertEqual(parsed["items"][0]["name_zh"], "馬鈴薯")
+        self.assertEqual(parsed["items"][0]["original_name"], "картофель")
         totals = app.canteen_extra.vendor_cost_totals(
             [
                 {"vendor_key": "pork", "line_key": "taiwan", "amount": 400},

@@ -149,6 +149,8 @@ def init_extra_tables(conn):
             vendor_key TEXT NOT NULL,
             vendor_name TEXT NOT NULL,
             item_name TEXT NOT NULL,
+            original_name TEXT NOT NULL DEFAULT '',
+            name_zh TEXT NOT NULL DEFAULT '',
             qty REAL NOT NULL DEFAULT 0,
             unit TEXT NOT NULL DEFAULT '',
             unit_price REAL NOT NULL DEFAULT 0,
@@ -331,7 +333,9 @@ def parse_receipt_json(text):
     total = float(data.get("total") or 0)
     items = []
     for item in data.get("items") or []:
-        name = str(item.get("name") or "").strip()
+        original = str(item.get("name_original") or item.get("original_name") or item.get("name") or "").strip()
+        name_zh = str(item.get("name_zh") or item.get("name_chinese") or "").strip()
+        name = name_zh or original
         if not name:
             continue
         qty = float(item.get("qty") or 0)
@@ -342,6 +346,8 @@ def parse_receipt_json(text):
         items.append(
             {
                 "name": name,
+                "name_zh": name_zh or name,
+                "original_name": original or name,
                 "qty": qty,
                 "unit": str(item.get("unit") or ""),
                 "unit_price": unit_price,
@@ -379,8 +385,10 @@ def read_receipt_with_ai(image_bytes, content_type, api_key, model="gpt-4o-mini"
                         "text": (
                             "請讀這張收據，只回 JSON，不要其他文字。"
                             "格式：{\"currency\":\"KGS\",\"total\":0,\"vendor_name\":\"\","
-                            "\"items\":[{\"name\":\"\",\"qty\":0,\"unit\":\"\",\"unit_price\":0,\"amount\":0}]}。"
+                            "\"items\":[{\"name_original\":\"\",\"name_zh\":\"\",\"qty\":0,\"unit\":\"\",\"unit_price\":0,\"amount\":0}]}。"
                             "total 是收據總額。看得到的品項都要列出單價與金額。幣別若是索姆就填 KGS。"
+                            "name_original 保留收據原文，可能是俄文或吉爾吉斯文。"
+                            "name_zh 必須翻成繁體中文，方便廚房人員知道叫了什麼。"
                         ),
                     },
                     {

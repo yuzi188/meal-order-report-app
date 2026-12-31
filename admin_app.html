@@ -753,14 +753,15 @@
                 <button type="button" data-save-vendor-amount="${vendor.key}" data-line="${vendor.line_key}" ${vendor.has_receipt ? "" : "disabled"}>修改總金額</button>
               </div>
             </div>
-            ${(vendor.items || []).length ? `<div class="hint">${vendor.items.map(item => `${item.name} ${item.unit_price || item.amount}`).join("、")}</div>` : ""}
+            ${(vendor.items || []).length ? `<div class="hint">${vendor.items.map(item => `${item.name_zh || item.name}（${item.original_name || item.name}）單價 ${item.unit_price || 0} / 金額 ${item.amount || 0}`).join("、")}</div>` : ""}
           `).join("")}
         </section>
       `).join("") + (data.ai_ready ? "" : `<p class="hint">尚未設定 OPENAI_API_KEY，上傳收據後無法用 AI 判斷金額。</p>`);
       document.getElementById("priceRecordWrap").innerHTML = `
-        <h3>今日價格紀錄</h3>
-        <table><thead><tr><th>餐線</th><th>廠商</th><th>品項</th><th>數量</th><th>單價</th><th>金額</th></tr></thead>
-        <tbody>${(data.prices || []).map(row => `<tr><td>${row.line_key === "halal" ? "清真餐" : row.line_key === "taiwan" ? "台灣餐" : "共用"}</td><td>${row.vendor_name}</td><td>${row.item_name}</td><td>${row.qty} ${row.unit || ""}</td><td>${row.unit_price}</td><td>${row.amount}</td></tr>`).join("")}</tbody></table>`;
+        <h3>今日叫貨與價格</h3>
+        <div class="hint">品名以中文顯示，方便核對收據上叫了什麼。原文保留在旁邊。</div>
+        <table><thead><tr><th>餐線</th><th>廠商</th><th>中文品名</th><th>收據原文</th><th>數量</th><th>單價</th><th>金額</th></tr></thead>
+        <tbody>${(data.prices || []).map(row => `<tr><td>${row.line_key === "halal" ? "清真餐" : row.line_key === "taiwan" ? "台灣餐" : "共用"}</td><td>${row.vendor_name}</td><td>${row.name_zh || row.item_name}</td><td>${row.original_name || row.item_name}</td><td>${row.qty} ${row.unit || ""}</td><td>${row.unit_price}</td><td>${row.amount}</td></tr>`).join("")}</tbody></table>`;
     }
 
     function populateMonthOverheadForm(data) {

@@ -822,6 +822,11 @@ def init_db():
             conn.execute("ALTER TABLE daily_costs ADD COLUMN halal_cost REAL NOT NULL DEFAULT 0")
         if "halal_count" not in existing_cost_columns:
             conn.execute("ALTER TABLE daily_costs ADD COLUMN halal_count INTEGER NOT NULL DEFAULT 0")
+        price_columns = {row[1] for row in conn.execute("PRAGMA table_info(price_records)").fetchall()}
+        if "original_name" not in price_columns:
+            conn.execute("ALTER TABLE price_records ADD COLUMN original_name TEXT NOT NULL DEFAULT ''")
+        if "name_zh" not in price_columns:
+            conn.execute("ALTER TABLE price_records ADD COLUMN name_zh TEXT NOT NULL DEFAULT ''")
 
 
 def get_setting(key):
@@ -3559,15 +3564,17 @@ def save_vendor_receipt(report_date, line_key, vendor_key, file_bytes, content_t
             conn.execute(
                 """
                 INSERT INTO price_records (
-                    report_date, line_key, vendor_key, vendor_name, item_name, qty, unit, unit_price, amount, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    report_date, line_key, vendor_key, vendor_name, item_name, original_name, name_zh, qty, unit, unit_price, amount, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     report_date,
                     line_key,
                     vendor_key,
                     vendor["name"],
-                    item["name"],
+                    item.get("name_zh") or item.get("name") or "",
+                    item.get("original_name") or item.get("name") or "",
+                    item.get("name_zh") or item.get("name") or "",
                     item.get("qty") or 0,
                     item.get("unit") or "",
                     item.get("unit_price") or 0,
