@@ -2,7 +2,7 @@ import os
 import time
 
 
-os.environ["TZ"] = "Asia/Taipei"
+os.environ["TZ"] = "Asia/Bishkek"
 if hasattr(time, "tzset"):
     time.tzset()
 

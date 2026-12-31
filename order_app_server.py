@@ -14,12 +14,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import canteen_extra
+
 
 BASE_DIR = Path(__file__).resolve().parent
-MENU_PATH = BASE_DIR / "august_menu_fixed_table.json"
+MENU_PATH = BASE_DIR / "bishkek_menu.json"
 MENU_PATHS = [
     MENU_PATH,
-    BASE_DIR / "september_menu_2026.json",
 ]
 DATA_DIR = Path(
     os.environ.get("DATA_DIR")
@@ -29,7 +30,7 @@ DATA_DIR = Path(
 DB_PATH = DATA_DIR / "meal_order_reports.sqlite3"
 HOST = os.environ.get("HOST", "0.0.0.0")
 PORT = int(os.environ.get("PORT", "8787"))
-APP_TIMEZONE = timezone(timedelta(hours=8))
+APP_TIMEZONE = timezone(timedelta(hours=6))
 ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "ofa5153")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "585858")
 ADMIN_SESSION_SECRET = os.environ.get("ADMIN_SESSION_SECRET", ADMIN_PASSWORD)
@@ -57,30 +58,19 @@ OPENAI_IMAGE_VERSION = os.environ.get("OPENAI_IMAGE_VERSION", "gpt-photo-low-202
 DISH_IMAGE_DIR = DATA_DIR / "dish_images"
 APP_URL = "https://web-production-664d8.up.railway.app"
 ADMIN_URL = f"{APP_URL}/admin"
-MINI_APP_URL = f"{APP_URL}/?v=20260809-restrictions"
+MINI_APP_URL = f"{APP_URL}/?v=bishkek-1"
+DINER_URL = f"{APP_URL}/diner"
 TELEGRAM_WEBHOOK_URL = f"{APP_URL}/api/telegram/webhook"
-KHMER_USAGE_ANNOUNCEMENT = """សេចក្តីជូនដំណឹងពីផ្ទះបាយ OFA
+USAGE_ANNOUNCEMENT = """比什凱克員工食堂使用說明
 
-របៀបប្រើ Kitchen Bot៖
+1. 打開食堂機器人，點 /start
+2. 今日菜單 / 明日菜單
+3. 送餐總表 / 送餐總數
+4. 人數回報：回報明天人數，前一天全天可改，最後一次為準
+5. 每日菜金：清真餐與台灣餐分開計算，豬肉商只計入台灣餐
 
-1. បើក Chat ជាមួយ Kitchen Bot ហើយចុច /start
-
-2. មើលមុខម្ហូបថ្ងៃនេះ
-ចុច「今日菜單」ឬវាយ៖ 今日菜單
-
-3. មើលតារាងដឹកអាហារ
-ចុច「送餐總表」ឬវាយ៖ 總表
-
-4. មើលចំនួនសរុប
-ចុច「送餐總數」ឬវាយ៖ 總數
-
-5. រាយការណ៍ចំនួនអាហារ
-ចុច「人數回報」បន្ទាប់មកបិទភ្ជាប់អត្ថបទរាយការណ៍។
-បើទិន្នន័យត្រឹមត្រូវ សូមឆ្លើយ៖ 確認
-
-សម្គាល់៖
-បុគ្គលិកទូទៅប្រើ「今日菜單」「送餐總表」「送餐總數」។
-「人數回報」និង「每日菜金」ត្រូវការសិទ្ធិអ្នកគ្រប់គ្រង។"""
+員工用餐頁：/diner
+後台：/admin"""
 
 
 def storage_status():
@@ -101,19 +91,14 @@ def storage_status():
         "warning": "" if is_persistent else "尚未掛載 Railway Volume，部署後資料可能會消失。",
     }
 
-DEPARTMENTS = ["1001", "1002-2\u4ee3\u7406", "1002-3\u91d1\u6d41", "3F", "\u4fdd\u59c6\u90e8\u9580", "\u6d77\u5357\u96de\u98ef", "1002-2\u5ba2\u670d", "\u6a02\u53f0\u98f2\u6599\u5e97"]
-HIDDEN_FIXED_UNITS = ["\u5eda\u623f\u54e1\u5de5"]
+DEPARTMENTS = ["一廠", "二廠", "宿舍", "辦公室"]
+HIDDEN_FIXED_UNITS = ["廚房員工"]
 FIXED_REPORT_UNITS = DEPARTMENTS + HIDDEN_FIXED_UNITS
 DELIVERY_LOCATIONS = [
-    "\u90e8\u9580\u73fe\u5834",
-    "1002-2",
-    "68",
-    "88",
-    "3F",
-    "3F\u5305\u9910\u76d2",
-    "\u4e0d\u5403\u725b",
-    "\u4e0d\u5403\u8c6c",
-    "\u4e0d\u5403\u6d77\u9bae",
+    "食堂",
+    "不吃牛",
+    "不吃豬",
+    "不吃海鮮",
 ]
 MEAL_KEYS = ["breakfast", "lunch", "dinner", "late_night"]
 RESTRICTION_TYPES = {
@@ -122,29 +107,23 @@ RESTRICTION_TYPES = {
     "\u4e0d\u5403\u6d77\u9bae": {"key": "no_seafood", "emoji": "\U0001f99e"},
 }
 MEAL_PRICES = {
-    "breakfast": 1.5,
-    "lunch": 2.0,
-    "dinner": 3.5,
-    "late_night": 3.0,
+    "breakfast": 80,
+    "lunch": 150,
+    "dinner": 150,
+    "late_night": 120,
 }
-DEFAULT_MONTHLY_STAFF = [
-    {"name": "\u609f", "role": "\u53f0\u7c4d\u5eda\u5e2b", "amount": 3750},
-    {"name": "\u5764", "role": "\u53f0\u7c4d\u5eda\u5e2b", "amount": 3750},
-    {"name": "PICH", "role": "\u67ec\u7c4d\u5eda\u5e2b", "amount": 550},
-    {"name": "\u963fP", "role": "\u67ec\u7c4d\u5eda\u5e2b", "amount": 500},
-    {"name": "\u82ad\u6a02", "role": "\u5eda\u5de5", "amount": 300},
-    {"name": "LIN", "role": "\u5eda\u5de5", "amount": 300},
-    {"name": "\u963f\u5927", "role": "\u5eda\u5de5", "amount": 300},
-    {"name": "ALIN", "role": "\u5eda\u5de5", "amount": 300},
-    {"name": "\u9e97\u5361", "role": "\u5eda\u5de5", "amount": 300},
-    {"name": "\u963f\u6885", "role": "\u5eda\u5de5", "amount": 300},
-]
-CUISINES = ["taiwan", "healthy", "cambodia"]
+LINE_MEAL_PRICES = {
+    "halal": {"breakfast": 80, "lunch": 150, "dinner": 150, "late_night": 120},
+    "taiwan": {"breakfast": 90, "lunch": 160, "dinner": 160, "late_night": 130},
+}
+DEFAULT_MONTHLY_STAFF = []
+CUISINES = ["halal", "taiwan"]
 COST_FIELD_LABELS = {
     "pork_cost": "\u8c6c\u8089\u5546",
     "vegetable_cost": "\u9752\u83dc\u5546",
     "frozen_cost": "\u51b7\u51cd\u5546",
-    "cambodia_cost": "\u67ec\u9910",
+    "cambodia_cost": "清真餐菜金",
+    "halal_cost": "清真餐菜金",
     "grocery_cost": "\u96dc\u8ca8",
     "gas_cost": "\u74e6\u65af",
     "water_cost": "\u6c34",
@@ -162,83 +141,11 @@ COST_MENU_ROWS = [
     ["meal_box_cost", "corner_store_cost", "rice_cost", "ice_cost"],
     ["cost_68", "cost_68_frozen"],
 ]
-FIXED_REPORTS = [
-    {
-        "unit": "1001",
-        "location": "\u90e8\u9580\u73fe\u5834",
-        "cuisine": "taiwan",
-        "counts": {"breakfast": 10, "lunch": 40, "dinner": 40, "late_night": 40},
-        "beef_notes": {"lunch": 10, "dinner": 10, "late_night": 10},
-    },
-    {
-        "unit": "1002-2\u4ee3\u7406",
-        "location": "\u90e8\u9580\u73fe\u5834",
-        "cuisine": "taiwan",
-        "counts": {"lunch": 1, "dinner": 6, "late_night": 6},
-    },
-    {
-        "unit": "1002-2\u4ee3\u7406",
-        "location": "\u90e8\u9580\u73fe\u5834",
-        "cuisine": "cambodia",
-        "counts": {"lunch": 1, "dinner": 1, "late_night": 1},
-    },
-    {
-        "unit": "1002-3\u91d1\u6d41",
-        "location": "\u90e8\u9580\u73fe\u5834",
-        "cuisine": "taiwan",
-        "counts": {"breakfast": 3, "lunch": 4, "dinner": 4, "late_night": 3},
-        "beef_notes": {"breakfast": 1, "lunch": 1, "dinner": 1},
-        "active_until": "2026-09-05",
-    },
-    {
-        "unit": "1002-2\u5ba2\u670d",
-        "location": "1002-2",
-        "cuisine": "taiwan",
-        "counts": {"breakfast": 9, "lunch": 1, "dinner": 3, "late_night": 4},
-        "active_until": "2026-09-14",
-    },
-    {
-        "unit": "1002-2\u5ba2\u670d",
-        "location": "1002-2",
-        "cuisine": "cambodia",
-        "counts": {"lunch": 4, "dinner": 4, "late_night": 7},
-        "active_until": "2026-09-14",
-    },
-    {
-        "unit": "\u4fdd\u59c6\u90e8\u9580",
-        "location": "68",
-        "cuisine": "cambodia",
-        "counts": {"breakfast": 2, "lunch": 3, "dinner": 3, "late_night": 1},
-    },
-    {
-        "unit": "\u4fdd\u59c6\u90e8\u9580",
-        "location": "88",
-        "cuisine": "cambodia",
-        "counts": {"breakfast": 3, "lunch": 4, "dinner": 4, "late_night": 4},
-    },
-    {
-        "unit": "\u6d77\u5357\u96de\u98ef",
-        "location": "\u90e8\u9580\u73fe\u5834",
-        "cuisine": "cambodia",
-        "counts": {"breakfast": 3, "lunch": 5, "dinner": 5, "late_night": 5},
-    },
-    {
-        "unit": "\u5eda\u623f\u54e1\u5de5",
-        "location": "\u90e8\u9580\u73fe\u5834",
-        "cuisine": "cambodia",
-        "counts": {"breakfast": 10, "lunch": 10, "dinner": 10},
-    },
-]
+FIXED_REPORTS = []
 
 
 def allowed_delivery_locations(unit):
-    if unit == "3F":
-        return DELIVERY_LOCATIONS[2:]
-    if unit == "\u4fdd\u59c6\u90e8\u9580":
-        return ["68", "88"]
-    if unit == "1002-2\u5ba2\u670d":
-        return ["1002-2"]
-    return [DELIVERY_LOCATIONS[0]]
+    return ["食堂"]
 
 
 def unit_delivery_locations():
@@ -246,13 +153,50 @@ def unit_delivery_locations():
 
 
 def allowed_cuisines(unit):
-    if unit == "1002-2\u5ba2\u670d":
-        return ["taiwan", "cambodia"]
     return CUISINES
 
 
+def normalize_cuisine(cuisine):
+    value = str(cuisine or "").strip()
+    if value in {"halal", "cambodia"}:
+        return "halal"
+    if value in {"taiwan", "healthy"}:
+        return "taiwan"
+    return value
+
+
+def tomorrow_key():
+    return (app_now().date() + timedelta(days=1)).isoformat()
+
+
+def reporting_window(report_date, now=None):
+    now = now or app_now()
+    target = datetime.strptime(report_date, "%Y-%m-%d").date()
+    previous = target - timedelta(days=1)
+    return {
+        "report_date": report_date,
+        "previous_day": previous.isoformat(),
+        "locked": now.date() >= target,
+        "open": now.date() == previous,
+        "today": now.date().isoformat(),
+    }
+
+
+def current_meals():
+    try:
+        return canteen_extra.meals_config(get_setting)
+    except Exception:
+        return json.loads(json.dumps(canteen_extra.DEFAULT_MEALS))
+
+
+def generated_base_menu():
+    start = (app_now().date() - timedelta(days=31)).isoformat()
+    end = (app_now().date() + timedelta(days=62)).isoformat()
+    return canteen_extra.generated_menu(start, end, current_meals())
+
+
 def load_menu():
-    menu = {}
+    menu = generated_base_menu()
     for path in MENU_PATHS:
         if path.exists():
             menu.update(json.loads(path.read_text(encoding="utf-8")))
@@ -260,7 +204,7 @@ def load_menu():
 
 
 def load_base_menu():
-    menu = {}
+    menu = generated_base_menu()
     for path in MENU_PATHS:
         if path.exists():
             menu.update(json.loads(path.read_text(encoding="utf-8")))
@@ -405,7 +349,29 @@ def ai_dish_prompt(dish, category):
     )
 
 
+def uploaded_dish_image(dish, category):
+    init_db()
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute(
+            "SELECT photo_path FROM dish_photos WHERE dish = ? AND category = ?",
+            (str(dish or ""), str(category or "")),
+        ).fetchone()
+        if not row:
+            row = conn.execute(
+                "SELECT photo_path FROM dish_photos WHERE dish = ? ORDER BY updated_at DESC",
+                (str(dish or ""),),
+            ).fetchone()
+    if not row:
+        return None
+    path = Path(row[0])
+    return path if path.exists() else None
+
+
 def generate_ai_dish_image(dish, category):
+    uploaded = uploaded_dish_image(dish, category)
+    if uploaded:
+        return uploaded
+    return None
     if not OPENAI_API_KEY:
         return None
     path = dish_image_path(dish, category)
@@ -792,6 +758,12 @@ def init_db():
             WHERE item_index IS NOT NULL
             """
         )
+        canteen_extra.init_extra_tables(conn)
+        existing_cost_columns = {row[1] for row in conn.execute("PRAGMA table_info(daily_costs)").fetchall()}
+        if "halal_cost" not in existing_cost_columns:
+            conn.execute("ALTER TABLE daily_costs ADD COLUMN halal_cost REAL NOT NULL DEFAULT 0")
+        if "halal_count" not in existing_cost_columns:
+            conn.execute("ALTER TABLE daily_costs ADD COLUMN halal_count INTEGER NOT NULL DEFAULT 0")
 
 
 def get_setting(key):
@@ -901,7 +873,10 @@ def db_rows(report_date):
 
 def save_report(payload):
     init_db()
-    report_date = str(payload.get("date") or today_key())
+    report_date = str(payload.get("date") or tomorrow_key())
+    window = reporting_window(report_date)
+    if window["locked"] or not window["open"]:
+        raise ValueError("人數只能在前一天回報，當天已鎖定")
     unit = str(payload.get("unit") or "").strip()
     if unit not in DEPARTMENTS:
         raise ValueError("\u90e8\u9580\u4e0d\u6b63\u78ba")
@@ -913,7 +888,7 @@ def save_report(payload):
     locations_to_replace_by_meal = {}
     for entry in entries:
         meal_key = str(entry.get("meal_key") or "")
-        cuisine = str(entry.get("cuisine") or "")
+        cuisine = normalize_cuisine(entry.get("cuisine") or "")
         delivery_location = str(entry.get("delivery_location") or DELIVERY_LOCATIONS[0]).strip()
         note = str(entry.get("note") or "").strip()
         line_key = str(entry.get("line_key") or "").strip()
@@ -1007,7 +982,9 @@ def save_feedback(payload):
         raise ValueError("回饋類型不正確")
 
     unit = str(payload.get("unit") or "").strip()
-    if unit not in DEPARTMENTS:
+    if unit and unit not in DEPARTMENTS:
+        raise ValueError("部門不正確")
+    if not unit and kind != "rating":
         raise ValueError("部門不正確")
 
     meal_key = str(payload.get("meal_key") or "").strip()
@@ -1178,11 +1155,9 @@ def normalize_delivery_location(text):
 
 
 def cuisine_from_text(text):
-    if re.search(r"(\u80d6\u80d6|\u5065\u5eb7|Healthy)", text, re.IGNORECASE):
-        return "healthy"
-    if re.search(r"(\u675f\u9910|\u67ec\u9910|\u67ec\u57d4\u5be8|KH\s*Food|KH\b|Cambodia)", text, re.IGNORECASE):
-        return "cambodia"
-    if re.search(r"(\u53f0\u9910|TW\s*Food|TW\b|Taiwan)", text, re.IGNORECASE):
+    if re.search(r"(清真餐?|清真|Halal)", text, re.IGNORECASE):
+        return "halal"
+    if re.search(r"(台灣餐?|台餐|台灣|TW\s*Food|TW\b|Taiwan)", text, re.IGNORECASE):
         return "taiwan"
     return None
 
@@ -1205,22 +1180,9 @@ def count_from_text(text):
 
 
 def report_unit_from_text(text):
-    if "\u6a02\u53f0" in text:
-        return "\u6a02\u53f0\u98f2\u6599\u5e97"
-    if "\u91d1\u6d41" in text or re.search(r"1002\s*(?:-|之)?\s*3", text, re.IGNORECASE):
-        return "1002-3\u91d1\u6d41"
-    if "\u5ba2\u670d" in text:
-        return "1002-2\u5ba2\u670d"
-    if "\u4ee3\u7406" in text or re.search(r"1002\s*(?:-|之)?\s*2", text, re.IGNORECASE):
-        return "1002-2\u4ee3\u7406"
-    explicit_3f = (
-        re.search(r"\u90e8\u9580\s*[:\uff1a]\s*MT\b", text, re.IGNORECASE)
-        or "\u81ea\u7531\u5973\u795e" in text
-        or re.search(r"3F\s*\u81ea\u7531", text, re.IGNORECASE)
-        or re.search(r"\u67ec\u9910\s*3F", text, re.IGNORECASE)
-    )
-    if explicit_3f or any(mark in text for mark in ["3F", "3\u6a13", "3\u697c", "MT"]):
-        return "3F"
+    for unit in DEPARTMENTS:
+        if unit in text:
+            return unit
     return None
 
 
@@ -1437,6 +1399,7 @@ def save_menu_updates(payload):
         item = items[item_index]
         old_dish = str(item.get("dish") or "").strip()
         category = str(item.get("category") or "").strip()
+        canteen_extra.ensure_halal_dish(category, new_dish)
         cleaned.append((report_date, meal_key, item_index, category, old_dish, new_dish, now))
     init_db()
     with sqlite3.connect(DB_PATH) as conn:
@@ -1469,71 +1432,38 @@ def save_menu_updates(payload):
 
 def parse_bot_3f_report(text):
     raw_text = normalize_digits_and_separators(text)
-    letai_payload = parse_letai_short_report(raw_text)
-    if letai_payload:
-        return letai_payload
     unit = report_unit_from_text(raw_text)
     if not unit:
-        raise ValueError("\u76ee\u524d\u53ea\u652f\u63f4 3F\u30011002-2\u4ee3\u7406\u30011002-2\u5ba2\u670d\u30011002-3\u91d1\u6d41 \u7684\u5831\u9910\u6587\u5b57")
-
-    report_date = report_date_from_text(raw_text)
-    if not report_date:
-        raise ValueError("\u4eba\u6578\u56de\u5831\u8acb\u52a0\u65e5\u671f\uff0c\u4f8b\u5982\uff1a8/8 \u9910\u76d2")
-    current_meal = None
-    entries_by_key = {}
-    for raw_index, raw_line in enumerate(raw_text.splitlines(), start=1):
+        raise ValueError("請寫上單位名稱：" + "、".join(DEPARTMENTS))
+    report_date = report_date_from_text(raw_text) or tomorrow_key()
+    entries = []
+    for raw_line in raw_text.splitlines():
         line = raw_line.strip()
-        if not line or set(line) <= {"-", "_"}:
-            continue
         meal_key = normalize_meal_key(line)
-        if meal_key:
-            current_meal = meal_key
-            line = re.sub(
-                r"^(\u65e9\u9910|\u5348\u9910|\u4e2d\u9910|\u665a\u9910|\u5bb5\u591c|\u6d88\u591c|Breakfast|Lunch|Dinner|Supper)\s*[-\uff1a:]?",
-                "",
-                line,
-                flags=re.IGNORECASE,
-            ).strip()
-            if not line:
-                continue
-        if not current_meal:
+        if not meal_key:
             continue
-
-        cuisine = cuisine_from_text(line)
-        if unit == "1002-2\u5ba2\u670d" and current_meal == "breakfast" and not cuisine:
-            cuisine = "taiwan"
-        if not cuisine:
-            continue
-        count = count_from_text(line)
-        if count is None:
-            continue
-        if unit == "3F":
-            location = normalize_delivery_location(line)
-        elif unit == "1002-2\u5ba2\u670d":
-            location = "1002-2"
-        else:
-            location = "\u90e8\u9580\u73fe\u5834"
-        if unit == "3F" and current_meal == "late_night" and cuisine == "cambodia" and "\u9910\u6876" in line:
-            location = "3F"
-        is_late_night_cambodia_bucket = unit == "3F" and current_meal == "late_night" and cuisine == "cambodia" and location == "3F"
-        line_key = f"bot-{current_meal}-{cuisine}-{location}"
-        if is_late_night_cambodia_bucket:
-            line_key = f"{line_key}-{raw_index}"
-        if line_key in entries_by_key:
-            entries_by_key[line_key]["count"] += count
-        else:
-            entries_by_key[line_key] = {
-                "meal_key": current_meal,
-                "cuisine": cuisine,
-                "delivery_location": location,
-                "count": count,
-                "line_key": line_key,
+        halal_match = re.search(r"(清真餐?|清真)\s*(\d+)", line)
+        taiwan_match = re.search(r"(台灣餐?|台餐|台灣)\s*(\d+)", line)
+        if halal_match:
+            entries.append({
+                "meal_key": meal_key,
+                "cuisine": "halal",
+                "delivery_location": "食堂",
+                "count": int(halal_match.group(2)),
+                "line_key": f"bot-{meal_key}-halal",
                 "note": "",
-            }
-
-    entries = list(entries_by_key.values())
+            })
+        if taiwan_match:
+            entries.append({
+                "meal_key": meal_key,
+                "cuisine": "taiwan",
+                "delivery_location": "食堂",
+                "count": int(taiwan_match.group(2)),
+                "line_key": f"bot-{meal_key}-taiwan",
+                "note": "",
+            })
     if not entries:
-        raise ValueError("\u6c92\u6709\u8b80\u5230\u53ef\u5beb\u5165\u7684\u4eba\u6578\uff0c\u8acb\u78ba\u8a8d\u6709\u9910\u5225\u3001\u53f0\u9910/\u80d6\u80d6\u9910/\u675f\u9910\u6216\u67ec\u9910\u548c\u4efd\u6578")
+        raise ValueError("沒有讀到可寫入的人數，請確認有餐別、清真餐/台灣餐和份數")
     return {"date": report_date, "unit": unit, "entries": entries, "merge": False, "replace_locations": True}
 
 
@@ -1544,24 +1474,24 @@ def summarize_bot_report(payload):
         "dinner": "\u665a\u9910",
         "late_night": "\u5bb5\u591c",
     }
-    cuisine_names = {"taiwan": "\U0001f1f9\U0001f1fc", "healthy": "\u5065\u5eb7\u9910\U0001f966", "cambodia": "\U0001f1f0\U0001f1ed"}
-    totals = {meal: {"taiwan": 0, "healthy": 0, "cambodia": 0, "total": 0} for meal in MEAL_KEYS}
+    cuisine_names = {"halal": "清真餐", "taiwan": "台灣餐", "healthy": "台灣餐", "cambodia": "清真餐"}
+    totals = {meal: {"halal": 0, "taiwan": 0, "total": 0} for meal in MEAL_KEYS}
     location_lines = []
     for entry in payload["entries"]:
         meal = entry["meal_key"]
-        cuisine = entry["cuisine"]
+        cuisine = normalize_cuisine(entry["cuisine"])
         count = int(entry["count"])
         totals[meal][cuisine] += count
         totals[meal]["total"] += count
         location_lines.append(
-            f"{meal_names[meal]} {display_location(entry['delivery_location'])}\uff1a{cuisine_names[cuisine]}{count}"
+            f"{meal_names[meal]} {display_location(entry['delivery_location'])}：{cuisine_names[cuisine]}{count}"
         )
-    lines = ["\u5df2\u8b80\u5230\u4eba\u6578", f"{payload['date']} {payload['unit']}"]
+    lines = ["已讀到人數", f"{payload['date']} {payload['unit']}"]
     for meal in MEAL_KEYS:
         row = totals[meal]
         if not row["total"]:
             continue
-        lines.append(f"{meal_names[meal]} \u53f0\u9910{row['taiwan']} \u5065\u5eb7\u9910{row['healthy']} \u67ec\u9910{row['cambodia']}\uff0c\u5408\u8a08{row['total']}")
+        lines.append(f"{meal_names[meal]} 清真餐{row['halal']} 台灣餐{row['taiwan']}，合計{row['total']}")
     lines.append("")
     lines.append("\u660e\u7d30\uff1a")
     lines.extend(location_lines)
@@ -1569,14 +1499,17 @@ def summarize_bot_report(payload):
 
 
 def empty_count_row():
-    return {"taiwan": 0, "healthy": 0, "cambodia": 0, "total": 0}
+    return {"halal": 0, "taiwan": 0, "healthy": 0, "cambodia": 0, "total": 0}
 
 
 def add_count_row(target, row, cuisines=None):
     cuisines = cuisines or CUISINES
     for cuisine in cuisines:
-        target[cuisine] += int(row.get(cuisine, 0))
-    target["total"] = target["taiwan"] + target["healthy"] + target["cambodia"]
+        key = normalize_cuisine(cuisine)
+        target[key] = int(target.get(key, 0)) + int(row.get(cuisine, 0) or row.get(key, 0) or 0)
+    target["cambodia"] = target.get("halal", 0)
+    target["healthy"] = 0
+    target["total"] = target.get("halal", 0) + target.get("taiwan", 0)
     return target
 
 
@@ -1600,7 +1533,8 @@ def count_for_units_net(data, meal, unit_locations, cuisines=None):
             cuisine = detail.get("cuisine")
             if cuisine in total and cuisine in cuisines:
                 total[cuisine] = max(0, total[cuisine] - int(detail.get("count") or 0))
-    total["total"] = total["taiwan"] + total["healthy"] + total["cambodia"]
+    total["cambodia"] = total.get("halal", 0)
+    total["total"] = total.get("halal", 0) + total.get("taiwan", 0)
     return total
 
 
@@ -1622,15 +1556,12 @@ def display_location(location):
 def count_text(row, bucket_cuisines=None, taiwan_note=""):
     bucket_cuisines = set(bucket_cuisines or [])
     parts = []
-    if row["taiwan"]:
+    if row.get("taiwan"):
         suffix = "\U0001faa3" if "taiwan" in bucket_cuisines else ""
         note = f"\uff08{taiwan_note}\uff09" if taiwan_note else ""
-        parts.append(f"\U0001f1f9\U0001f1fc{row['taiwan']}{suffix}{note}")
-    if row["healthy"]:
-        parts.append(f"\u5065\u5eb7\u9910\U0001f966{row['healthy']}")
-    if row["cambodia"]:
-        suffix = "\U0001faa3" if "cambodia" in bucket_cuisines else ""
-        parts.append(f"\U0001f1f0\U0001f1ed{row['cambodia']}{suffix}")
+        parts.append(f"台灣餐{row['taiwan']}{suffix}{note}")
+    if row.get("halal") or row.get("cambodia"):
+        parts.append(f"清真餐{row.get('halal') or row.get('cambodia')}")
     return " / ".join(parts)
 
 
@@ -1847,6 +1778,40 @@ def package_box_count_for_meal(data, meal):
 
 
 def delivery_table_text(report_date, meal_key=None):
+    meals = {meal["key"]: meal for meal in current_meals()}
+    meal_names = {
+        key: f"{meals.get(key, {}).get('label', key)} {meals.get(key, {}).get('time', '')}".strip()
+        for key in MEAL_KEYS
+    }
+    data = summary(report_date)
+    selected_meals = [meal_key] if meal_key in MEAL_KEYS else MEAL_KEYS
+    weekday = weekday_label(report_date)
+    title = f"送餐總表 {report_date} {weekday}".strip()
+    if meal_key in MEAL_KEYS:
+        title = f"{meal_names[meal_key]} 送餐總表 {report_date} {weekday}".strip()
+    lines = [title]
+    if data.get("missing_units"):
+        lines.append("未回報（沿用上次）：" + "、".join(data["missing_units"]))
+    for meal in selected_meals:
+        total = data["totals"][meal]
+        if not total["total"]:
+            continue
+        lines.append("")
+        lines.append(meal_names[meal])
+        lines.append(f"清真餐{total.get('halal', 0)} / 台灣餐{total.get('taiwan', 0)} / 合計{total['total']}")
+        for unit in DEPARTMENTS:
+            unit_total = empty_count_row()
+            for location in DELIVERY_LOCATIONS:
+                add_count_row(unit_total, data["units"].get(unit, {}).get(location, {}).get(meal) or empty_count_row())
+            if unit_total["total"]:
+                lines.append(f"{unit}：清真餐{unit_total.get('halal', 0)} / 台灣餐{unit_total.get('taiwan', 0)} / 合計{unit_total['total']}")
+        for item in restriction_totals_for_meal(data, meal):
+            if item["row"]["total"]:
+                lines.append(f"{item['label']} {item['row']['total']}")
+    return "\n".join(lines)
+
+
+def _legacy_delivery_table_text(report_date, meal_key=None):
     meal_names = {
         "breakfast": "\u65e9\u9910 07:00",
         "lunch": "\u5348\u9910 11:00",
@@ -1979,19 +1944,17 @@ def totals_report_text(report_date):
         row = data["totals"][meal]
         add_count_row(grand, row)
         lines.append(
-            f"{meal_names[meal]}\uff1a"
-            f"\U0001f1f9\U0001f1fc{row['taiwan']} / "
-            f"\u5065\u5eb7\u9910\U0001f966{row['healthy']} / "
-            f"\U0001f1f0\U0001f1ed{row['cambodia']} / "
-            f"\u5408\u8a08{row['total']}"
+            f"{meal_names[meal]}："
+            f"清真餐{row.get('halal', 0)} / "
+            f"台灣餐{row.get('taiwan', 0)} / "
+            f"合計{row['total']}"
         )
     lines.append("")
     lines.append(
-        f"\u5168\u5929\u7e3d\u6578\uff1a"
-        f"\U0001f1f9\U0001f1fc{grand['taiwan']} / "
-        f"\u5065\u5eb7\u9910\U0001f966{grand['healthy']} / "
-        f"\U0001f1f0\U0001f1ed{grand['cambodia']} / "
-        f"\u5408\u8a08{grand['total']}"
+        f"全天總數："
+        f"清真餐{grand.get('halal', 0)} / "
+        f"台灣餐{grand.get('taiwan', 0)} / "
+        f"合計{grand['total']}"
     )
     return "\n".join(lines)
 
@@ -2110,7 +2073,7 @@ def main_reply_keyboard():
         "keyboard": [
             [
                 {
-                    "text": "OFA \u5c0f\u7a0b\u5f0f",
+                    "text": "食堂小程式",
                     "web_app": {"url": MINI_APP_URL},
                 },
                 {
@@ -2337,9 +2300,12 @@ def today_menu_text(report_date):
 def people_report_help():
     return (
         "\u4eba\u6578\u56de\u5831\n\n"
-        "\u7528\u6cd5 1\uff1a\u76f4\u63a5\u8cbc\u4e0a 3F / \u5ba2\u670d\u7684\u5831\u9910\u6587\u5b57\uff0c\u6a5f\u5668\u4eba\u6703\u81ea\u52d5\u5beb\u5165\u3002\n"
-        "\u7528\u6cd5 2\uff1a\u56de\u8986\u5831\u9910\u8a0a\u606f\uff0c\u8f38\u5165 /people\n"
-        "\u7528\u6cd5 3\uff1a/people \u5f8c\u9762\u76f4\u63a5\u8cbc\u5831\u9910\u6587\u5b57"
+        "回報明天人數。前一天全天可改，最後一次送出為準，當天鎖定。\n"
+        "格式範例：\n"
+        "一廠\n"
+        "早餐 清真 10 台灣 4\n"
+        "午餐 清真 20 台灣 8\n"
+        "也可直接打開食堂小程式填寫。"
     )
 
 
@@ -2440,7 +2406,7 @@ def handle_telegram_update(update):
                 if not can_manage_bot_data(user_id, username):
                     telegram_send_message(chat_id, permission_denied_text(user_id, username), message_id)
                     return {"ok": True, "action": "permission_denied"}
-                result = broadcast_bot_announcement(KHMER_USAGE_ANNOUNCEMENT)
+                result = broadcast_bot_announcement(USAGE_ANNOUNCEMENT)
                 telegram_send_message(
                     chat_id,
                     f"\u516c\u544a\u5df2\u767c\u9001\n"
@@ -2507,7 +2473,7 @@ def handle_telegram_update(update):
             custom_text = text[len("/announce"):].strip()
         elif text.startswith("/\u516c\u544a"):
             custom_text = text[len("/\u516c\u544a"):].strip()
-        announcement = custom_text or KHMER_USAGE_ANNOUNCEMENT
+        announcement = custom_text or USAGE_ANNOUNCEMENT
         result = broadcast_bot_announcement(announcement)
         telegram_send_message(
             chat_id,
@@ -2786,19 +2752,53 @@ def collect_row_restrictions(restrictions, row):
             add_restriction(restrictions, meal_key, label, int(match.group(1)), row)
 
 
+def previous_report_rows(report_date, unit):
+    init_db()
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        prior = conn.execute(
+            "SELECT report_date FROM reports WHERE unit = ? AND report_date < ? ORDER BY report_date DESC LIMIT 1",
+            (unit, report_date),
+        ).fetchone()
+        if not prior:
+            return []
+        rows = conn.execute(
+            """
+            SELECT report_date, unit, delivery_location, meal_key, cuisine, count,
+                   restrictions, note, updated_at, line_key
+            FROM reports
+            WHERE report_date = ? AND unit = ?
+            """,
+            (prior["report_date"], unit),
+        ).fetchall()
+    copied = []
+    for row in rows:
+        item = dict(row)
+        item["report_date"] = report_date
+        item["updated_at"] = "沿用上次"
+        item["line_key"] = f"fallback-{item['line_key']}"
+        copied.append(item)
+    return copied
+
+
 def summary(report_date, include_hidden=False):
     rows = db_rows(report_date)
-    rows = rows + fixed_rows(report_date, rows, include_hidden)
-    totals = {meal: {"taiwan": 0, "healthy": 0, "cambodia": 0, "total": 0} for meal in MEAL_KEYS}
+    reported_units = {row["unit"] for row in rows}
+    fallback_rows = []
+    for unit in DEPARTMENTS:
+        if unit not in reported_units:
+            fallback_rows.extend(previous_report_rows(report_date, unit))
+    rows = rows + fallback_rows + fixed_rows(report_date, rows + fallback_rows, include_hidden)
+    totals = {meal: empty_count_row() for meal in MEAL_KEYS}
     restrictions = {meal: empty_restriction_totals() for meal in MEAL_KEYS}
     summary_units = FIXED_REPORT_UNITS if include_hidden else DEPARTMENTS
     locations = {
-        location: {meal: {"taiwan": 0, "healthy": 0, "cambodia": 0, "total": 0} for meal in MEAL_KEYS}
+        location: {meal: empty_count_row() for meal in MEAL_KEYS}
         for location in DELIVERY_LOCATIONS
     }
     units = {
         unit: {
-            location: {meal: {"taiwan": 0, "healthy": 0, "cambodia": 0, "total": 0} for meal in MEAL_KEYS}
+            location: {meal: empty_count_row() for meal in MEAL_KEYS}
             for location in DELIVERY_LOCATIONS
         }
         for unit in summary_units
@@ -2808,19 +2808,21 @@ def summary(report_date, include_hidden=False):
         unit = row["unit"]
         location = row["delivery_location"]
         meal = row["meal_key"]
-        cuisine = row["cuisine"]
+        cuisine = normalize_cuisine(row["cuisine"])
         count = int(row["count"])
-        if unit not in units or location not in locations:
+        if unit not in units or location not in locations or meal not in totals:
             continue
         units[unit][location][meal][cuisine] += count
+        units[unit][location][meal]["cambodia"] = units[unit][location][meal]["halal"]
         units[unit][location][meal]["total"] += count
         totals[meal][cuisine] += count
+        totals[meal]["cambodia"] = totals[meal]["halal"]
         totals[meal]["total"] += count
         locations[location][meal][cuisine] += count
+        locations[location][meal]["cambodia"] = locations[location][meal]["halal"]
         locations[location][meal]["total"] += count
         collect_row_restrictions(restrictions, row)
 
-    reported_units = sorted({row["unit"] for row in rows})
     missing_units = [unit for unit in DEPARTMENTS if unit not in reported_units]
     return {
         "rows": rows,
@@ -2829,14 +2831,15 @@ def summary(report_date, include_hidden=False):
         "totals": totals,
         "restrictions": restrictions,
         "missing_units": missing_units,
+        "window": reporting_window(report_date),
     }
 
 
 def default_cost_counts(report_date):
     totals = summary(report_date, include_hidden=True)["totals"]
-    taiwan = sum(totals[meal]["taiwan"] + totals[meal]["healthy"] for meal in MEAL_KEYS)
-    cambodia = sum(totals[meal]["cambodia"] for meal in MEAL_KEYS)
-    return {"taiwan": taiwan, "cambodia": cambodia}
+    taiwan = sum(totals[meal]["taiwan"] + totals[meal].get("healthy", 0) for meal in MEAL_KEYS)
+    halal = sum(totals[meal].get("halal", 0) + totals[meal].get("cambodia", 0) for meal in MEAL_KEYS)
+    return {"taiwan": taiwan, "cambodia": halal, "halal": halal}
 
 
 def db_cost_rows(start_date, end_date):
@@ -3036,9 +3039,9 @@ def build_cost_row(report_date, stored):
     defaults = default_cost_counts(report_date)
     use_stored_counts = bool(stored and int(stored.get("counts_locked") or 0))
     taiwan_count = int(stored["taiwan_count"]) if use_stored_counts else defaults["taiwan"]
-    cambodia_count = int(stored["cambodia_count"]) if use_stored_counts else defaults["cambodia"]
+    cambodia_count = int(stored.get("halal_count") or stored["cambodia_count"]) if use_stored_counts else defaults["cambodia"]
     taiwan_cost = float(stored.get("taiwan_cost") or 0) if stored else 0.0
-    cambodia_cost = float(stored.get("cambodia_cost") or 0) if stored else 0.0
+    cambodia_cost = float(stored.get("halal_cost") or stored.get("cambodia_cost") or 0) if stored else 0.0
     supplier_costs = {
         "pork_cost": float(stored.get("pork_cost") or 0) if stored else 0.0,
         "vegetable_cost": float(stored.get("vegetable_cost") or 0) if stored else 0.0,
@@ -3078,6 +3081,7 @@ def build_cost_row(report_date, stored):
         "revenue": round(revenue, 2),
         "taiwan_cost": taiwan_cost,
         "cambodia_cost": cambodia_cost,
+        "halal_cost": cambodia_cost,
         **supplier_costs,
         "taiwan_food_cost": round(taiwan_food_cost, 2),
         "supplier_food_cost": round(supplier_food_cost, 2),
@@ -3086,10 +3090,13 @@ def build_cost_row(report_date, stored):
         "total_expense_cost": round(total_expense_cost, 2),
         "taiwan_count": taiwan_count,
         "cambodia_count": cambodia_count,
+        "halal_count": cambodia_count,
         "total_count": total_count,
         "average": avg,
         "taiwan_average": taiwan_avg,
         "cambodia_average": cambodia_avg,
+        "halal_average": cambodia_avg,
+        "currency": "KGS",
         "over_limit": avg > 1.32 if total_count else False,
         "note": stored.get("note", "") if stored else "",
         "saved": bool(stored),
@@ -3272,7 +3279,7 @@ def save_cost(payload):
     values = (
         report_date,
         cost_value("taiwan_cost"),
-        cost_value("cambodia_cost"),
+        cost_value("halal_cost") if "halal_cost" in payload else cost_value("cambodia_cost"),
         int(taiwan_count or 0),
         int(cambodia_count or 0),
         str(payload.get("note") if "note" in payload else (existing.get("note") if existing else "") or "").strip(),
@@ -3328,6 +3335,171 @@ def save_cost(payload):
             values,
         )
     return {"ok": True, "row": build_cost_row(report_date, db_cost_rows(report_date, report_date).get(report_date))}
+
+
+def extra_db():
+    init_db()
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def extra_admin_get(path, params):
+    if path == "/api/admin/hr":
+        with extra_db() as conn:
+            staff = [dict(row) for row in conn.execute("SELECT * FROM staff ORDER BY id")]
+        today = today_key()
+        rows = []
+        for row in staff:
+            rows.append({**row, **canteen_extra.staff_pay(row, today), "company_housing": bool(row["company_housing"])})
+        return {"staff": rows, "alerts": canteen_extra.expiry_alerts(staff, today)}
+    if path == "/api/admin/attendance":
+        month = params.get("month", [today_key()[:7]])[0]
+        with extra_db() as conn:
+            staff = [dict(row) for row in conn.execute("SELECT id, name FROM staff WHERE active = 1")]
+            shifts = {row["staff_id"]: dict(row) for row in conn.execute("SELECT * FROM shifts")}
+            records = [dict(row) for row in conn.execute("SELECT * FROM attendance WHERE work_date LIKE ? ORDER BY work_date, staff_id", (f"{month}-%",))]
+        monthly = []
+        for person in staff:
+            person_records = [row for row in records if row["staff_id"] == person["id"]]
+            hours = sum(canteen_extra.attendance_hours(row, shifts.get(person["id"])) for row in person_records)
+            monthly.append({"staff_id": person["id"], "name": person["name"], "hours": round(hours, 2), "days": len(person_records)})
+        return {"month": month, "records": records, "monthly": monthly}
+    if path == "/api/admin/prep":
+        date = params.get("date", [today_key()])[0]
+        day = load_menu().get(date) or canteen_extra.generated_day(date, current_meals())
+        return {"date": date, **canteen_extra.prep_list(day, summary(date))}
+    if path == "/api/admin/inventory":
+        with extra_db() as conn:
+            return [dict(row) for row in conn.execute("SELECT * FROM inventory ORDER BY name")]
+    if path == "/api/admin/waste":
+        with extra_db() as conn:
+            return [dict(row) for row in conn.execute("SELECT * FROM waste_log ORDER BY id DESC LIMIT 200")]
+    if path == "/api/admin/safety":
+        with extra_db() as conn:
+            return [dict(row) for row in conn.execute("SELECT * FROM food_safety_log ORDER BY id DESC LIMIT 200")]
+    if path == "/api/admin/billing":
+        start = params.get("start", [today_key()[:8] + "01"])[0]
+        end = params.get("end", [today_key()])[0]
+        current = datetime.strptime(start, "%Y-%m-%d").date()
+        last = datetime.strptime(end, "%Y-%m-%d").date()
+        summaries = []
+        while current <= last:
+            summaries.append(summary(current.isoformat()))
+            current += timedelta(days=1)
+        rows = canteen_extra.billing_rows(DEPARTMENTS, summaries, LINE_MEAL_PRICES)
+        return {"start": start, "end": end, "currency": "KGS", "rows": rows, "total": round(sum(row["total_amount"] for row in rows), 2)}
+    if path == "/api/admin/settings":
+        return {"meals": current_meals(), "prices": LINE_MEAL_PRICES, "units": DEPARTMENTS}
+    return None
+
+
+def extra_admin_post(path, payload):
+    now = datetime.now().isoformat(timespec="seconds")
+    if path == "/api/admin/hr":
+        name = str(payload.get("name") or "").strip()
+        if not name:
+            raise ValueError("請填寫姓名")
+        with extra_db() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO staff (name, nationality, role, probation_end, salary_usd, salary_after_usd, company_housing, visa_expiry, work_permit_expiry, health_cert_expiry)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    name,
+                    str(payload.get("nationality") or ""),
+                    str(payload.get("role") or ""),
+                    str(payload.get("probation_end") or ""),
+                    float(payload.get("salary_usd") or 400),
+                    float(payload.get("salary_after_usd") or 450),
+                    1 if payload.get("company_housing") else 0,
+                    str(payload.get("visa_expiry") or ""),
+                    str(payload.get("work_permit_expiry") or ""),
+                    str(payload.get("health_cert_expiry") or ""),
+                ),
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO shifts (staff_id, start_time, end_time, break_hours) VALUES (?, '10:00', '22:00', 2)",
+                (cur.lastrowid,),
+            )
+        return extra_admin_get("/api/admin/hr", {})
+    if path == "/api/admin/attendance":
+        with extra_db() as conn:
+            conn.execute(
+                """
+                INSERT INTO attendance (staff_id, work_date, clock_in, clock_out, leave_type, note)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(staff_id, work_date) DO UPDATE SET
+                    clock_in = excluded.clock_in,
+                    clock_out = excluded.clock_out,
+                    leave_type = excluded.leave_type,
+                    note = excluded.note
+                """,
+                (
+                    int(payload.get("staff_id") or 0),
+                    str(payload.get("work_date") or today_key()),
+                    str(payload.get("clock_in") or ""),
+                    str(payload.get("clock_out") or ""),
+                    str(payload.get("leave_type") or ""),
+                    str(payload.get("note") or ""),
+                ),
+            )
+        return extra_admin_get("/api/admin/attendance", {"month": [str(payload.get("work_date") or today_key())[:7]]})
+    if path == "/api/admin/inventory":
+        with extra_db() as conn:
+            conn.execute(
+                "INSERT INTO inventory (name, qty, unit, line_key, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (str(payload.get("name") or "").strip(), float(payload.get("qty") or 0), str(payload.get("unit") or "kg"), str(payload.get("line_key") or ""), now),
+            )
+        return extra_admin_get("/api/admin/inventory", {})
+    if path == "/api/admin/waste":
+        with extra_db() as conn:
+            conn.execute(
+                "INSERT INTO waste_log (report_date, item, qty, unit, reason, line_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (str(payload.get("date") or today_key()), str(payload.get("item") or ""), float(payload.get("qty") or 0), str(payload.get("unit") or "kg"), str(payload.get("reason") or ""), str(payload.get("line_key") or ""), now),
+            )
+        return extra_admin_get("/api/admin/waste", {})
+    if path == "/api/admin/safety":
+        with extra_db() as conn:
+            conn.execute(
+                "INSERT INTO food_safety_log (report_date, check_item, result, note, created_at) VALUES (?, ?, ?, ?, ?)",
+                (str(payload.get("date") or today_key()), str(payload.get("check_item") or ""), str(payload.get("result") or ""), str(payload.get("note") or ""), now),
+            )
+        return extra_admin_get("/api/admin/safety", {})
+    if path == "/api/admin/settings":
+        if "meals" in payload:
+            set_setting("meals", json.dumps(payload.get("meals") or canteen_extra.DEFAULT_MEALS, ensure_ascii=False))
+        return extra_admin_get("/api/admin/settings", {})
+    return None
+
+
+def parse_multipart(handler):
+    content_type = handler.headers.get("Content-Type", "")
+    length = int(handler.headers.get("Content-Length", "0"))
+    body = handler.rfile.read(length)
+    match = re.search(r"boundary=(.+)", content_type)
+    if "multipart/form-data" not in content_type or not match:
+        raise ValueError("請用表單上傳照片")
+    boundary = match.group(1).strip().encode("utf-8")
+    fields, files = {}, {}
+    for part in body.split(b"--" + boundary):
+        if b"Content-Disposition" not in part:
+            continue
+        header_blob, _, content = part.partition(b"\r\n\r\n")
+        headers = header_blob.decode("utf-8", "ignore")
+        name_match = re.search(r'name="([^"]+)"', headers)
+        if not name_match:
+            continue
+        name = name_match.group(1)
+        content = content.rstrip(b"\r\n")
+        filename_match = re.search(r'filename="([^"]*)"', headers)
+        type_match = re.search(r"Content-Type:\s*([^\r\n]+)", headers, re.IGNORECASE)
+        if filename_match:
+            files[name] = {"content": content, "content_type": type_match.group(1).strip() if type_match else "application/octet-stream"}
+        else:
+            fields[name] = content.decode("utf-8", "ignore")
+    return fields, files
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -3409,6 +3581,12 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path in {"/", "/wap"}:
             self.send_file(BASE_DIR / "order_app.html", "text/html; charset=utf-8")
             return
+        if parsed.path == "/diner":
+            self.send_file(BASE_DIR / "diner.html", "text/html; charset=utf-8")
+            return
+        if parsed.path == "/i18n.js":
+            self.send_file(BASE_DIR / "i18n.js", "application/javascript; charset=utf-8")
+            return
         if parsed.path == "/manifest.webmanifest":
             self.send_file(BASE_DIR / "manifest.webmanifest", "application/manifest+json; charset=utf-8")
             return
@@ -3439,18 +3617,19 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/today":
             date = params.get("date", [today_key()])[0]
             menu = load_menu()
-            day = menu.get(date)
-            if not day:
-                self.send_json({"error": f"\u627e\u4e0d\u5230 {date} \u83dc\u55ae"}, 404)
-                return
+            day = menu.get(date) or canteen_extra.generated_day(date, current_meals())
             self.send_json(
                 {
                     "date": date,
+                    "today": today_key(),
+                    "tomorrow": tomorrow_key(),
                     "units": DEPARTMENTS,
                     "delivery_locations": DELIVERY_LOCATIONS,
                     "unit_delivery_locations": unit_delivery_locations(),
                     "menu": day,
                     "summary": summary(date),
+                    "window": reporting_window(date),
+                    "lines": [{"key": "halal", "label": "清真餐"}, {"key": "taiwan", "label": "台灣餐"}],
                 }
             )
             return
@@ -3533,6 +3712,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             month = params.get("month", [today_key()[:7]])[0]
             self.send_json({"month": month, "staff": db_month_staff(month)})
+            return
+        extra = extra_admin_get(parsed.path, params)
+        if extra is not None:
+            if not self.require_admin():
+                return
+            self.send_json(extra)
             return
         self.send_json({"error": "not found"}, 404)
 
@@ -3621,6 +3806,58 @@ class Handler(BaseHTTPRequestHandler):
                 length = int(self.headers.get("Content-Length", "0"))
                 payload = json.loads(self.rfile.read(length).decode("utf-8"))
                 self.send_json(save_month_staff(payload))
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, 400)
+            return
+        extra_paths = {
+            "/api/admin/hr",
+            "/api/admin/attendance",
+            "/api/admin/inventory",
+            "/api/admin/waste",
+            "/api/admin/safety",
+            "/api/admin/settings",
+        }
+        if parsed.path in extra_paths:
+            if not self.require_admin():
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+                self.send_json(extra_admin_post(parsed.path, payload))
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, 400)
+            return
+        if parsed.path in {"/api/admin/dish-photo", "/api/admin/receipt-photo"}:
+            if not self.require_admin():
+                return
+            try:
+                fields, files = parse_multipart(self)
+                photo = files.get("photo") or files.get("file")
+                if not photo:
+                    raise ValueError("請選擇照片")
+                upload_dir = DATA_DIR / "uploads"
+                path = canteen_extra.save_upload(upload_dir, photo["content"], photo["content_type"], "photo")
+                now = datetime.now().isoformat(timespec="seconds")
+                with extra_db() as conn:
+                    if parsed.path == "/api/admin/dish-photo":
+                        conn.execute(
+                            """
+                            INSERT INTO dish_photos (dish, category, photo_path, updated_at)
+                            VALUES (?, ?, ?, ?)
+                            ON CONFLICT(dish, category) DO UPDATE SET photo_path = excluded.photo_path, updated_at = excluded.updated_at
+                            """,
+                            (fields.get("dish") or "", fields.get("category") or "", path, now),
+                        )
+                    else:
+                        conn.execute(
+                            """
+                            INSERT INTO cost_receipts (report_date, line_key, photo_path, updated_at)
+                            VALUES (?, ?, ?, ?)
+                            ON CONFLICT(report_date, line_key) DO UPDATE SET photo_path = excluded.photo_path, updated_at = excluded.updated_at
+                            """,
+                            (fields.get("date") or today_key(), fields.get("line_key") or "halal", path, now),
+                        )
+                self.send_json({"ok": True})
             except Exception as exc:
                 self.send_json({"error": str(exc)}, 400)
             return

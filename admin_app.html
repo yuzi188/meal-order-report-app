@@ -155,6 +155,14 @@
       <button class="tab" data-tab="monthMenu">當月總菜單</button>
       <button class="tab" data-tab="fixed">固定人數</button>
       <button class="tab" data-tab="storage">資料庫</button>
+      <button class="tab" data-tab="hr">人事</button>
+      <button class="tab" data-tab="attendance">出勤</button>
+      <button class="tab" data-tab="prep">備料採購</button>
+      <button class="tab" data-tab="inventory">庫存</button>
+      <button class="tab" data-tab="waste">耗損</button>
+      <button class="tab" data-tab="safety">食安</button>
+      <button class="tab" data-tab="billing">請款</button>
+      <button class="tab" data-tab="settings">設定</button>
     </section>
     <p class="status" id="status"></p>
 
@@ -251,7 +259,9 @@
         <div><label for="pork_cost">豬肉商</label><input id="pork_cost" data-expense="pork_cost" type="number" step="0.01" min="0"></div>
         <div><label for="vegetable_cost">青菜商</label><input id="vegetable_cost" data-expense="vegetable_cost" type="number" step="0.01" min="0"></div>
         <div><label for="frozen_cost">冷凍商</label><input id="frozen_cost" data-expense="frozen_cost" type="number" step="0.01" min="0"></div>
-        <div><label for="cambodia_cost">柬餐菜金</label><input id="cambodia_cost" data-expense="cambodia_cost" type="number" step="0.01" min="0"></div>
+        <div><label for="cambodia_cost">清真餐菜金</label><input id="cambodia_cost" data-expense="cambodia_cost" type="number" step="0.01" min="0"></div>
+        <div><label for="halal_receipt">清真餐收據</label><input id="halal_receipt" type="file" accept="image/*"></div>
+        <div><label for="taiwan_receipt">台灣餐收據</label><input id="taiwan_receipt" type="file" accept="image/*"></div>
         <div><label for="grocery_cost">雜貨</label><input id="grocery_cost" data-expense="grocery_cost" type="number" step="0.01" min="0"></div>
         <div><label for="gas_cost">瓦斯</label><input id="gas_cost" data-expense="gas_cost" type="number" step="0.01" min="0"></div>
         <div><label for="water_cost">水</label><input id="water_cost" data-expense="water_cost" type="number" step="0.01" min="0"></div>
@@ -264,7 +274,7 @@
       </div>
       <div class="expense-actions">
         <button id="saveExpense" type="button">儲存今日菜金</button>
-        <div class="hint">豬肉商、青菜商、冷凍商納入台餐菜金；柬餐菜金跟柬餐人數計算。雜貨、瓦斯、水、餐盒、柑仔店、大米、冰塊、68菜商、68冷凍不算每日菜金平均，但會進入每5天總成本。</div>
+        <div class="hint">豬肉商、青菜商、冷凍商納入台灣餐菜金；清真餐菜金跟清真餐人數計算。豬肉商只計入台灣餐。收據可上傳，金額仍手動輸入。雜貨、瓦斯、水、餐盒、柑仔店、大米、冰塊不算每日菜金平均，但會進入每5天總成本。</div>
       </div>
     </section>
 
@@ -275,12 +285,12 @@
           <thead>
             <tr>
               <th>日期</th>
-              <th>台餐人數</th>
-              <th>台餐菜金</th>
-              <th>台餐平均</th>
-              <th>柬餐人數</th>
-              <th>柬餐菜金</th>
-              <th>柬餐平均</th>
+              <th>台灣餐人數</th>
+              <th>台灣餐菜金</th>
+              <th>台灣餐平均</th>
+              <th>清真餐人數</th>
+              <th>清真餐菜金</th>
+              <th>清真餐平均</th>
               <th>總人數</th>
               <th>總菜金</th>
               <th>總平均</th>
@@ -302,7 +312,7 @@
               <th>豬肉商</th>
               <th>青菜商</th>
               <th>冷凍商</th>
-              <th>柬餐菜金</th>
+              <th>清真餐菜金</th>
               <th>雜貨</th>
               <th>瓦斯</th>
               <th>水</th>
@@ -403,6 +413,14 @@
     <section class="tab-panel" data-panel="storage">
       <section class="storage" id="storageStatus">資料庫狀態讀取中...</section>
     </section>
+    <section class="panel tab-panel" data-panel="hr"><h2>人事</h2><div id="hrPanel">讀取中...</div></section>
+    <section class="panel tab-panel" data-panel="attendance"><h2>出勤</h2><div id="attendancePanel">讀取中...</div></section>
+    <section class="panel tab-panel" data-panel="prep"><h2>備料採購</h2><div id="prepPanel">讀取中...</div></section>
+    <section class="panel tab-panel" data-panel="inventory"><h2>庫存</h2><div id="inventoryPanel">讀取中...</div></section>
+    <section class="panel tab-panel" data-panel="waste"><h2>耗損</h2><div id="wastePanel">讀取中...</div></section>
+    <section class="panel tab-panel" data-panel="safety"><h2>食安</h2><div id="safetyPanel">讀取中...</div></section>
+    <section class="panel tab-panel" data-panel="billing"><h2>請款</h2><div id="billingPanel">讀取中...</div></section>
+    <section class="panel tab-panel" data-panel="settings"><h2>設定</h2><div id="settingsPanel">讀取中...</div></section>
   </main>
 
   <script>
@@ -431,7 +449,7 @@
       pork_cost: "豬肉商",
       vegetable_cost: "青菜商",
       frozen_cost: "冷凍商",
-      cambodia_cost: "柬餐菜金",
+      cambodia_cost: "清真餐菜金",
       grocery_cost: "雜貨",
       gas_cost: "瓦斯",
       water_cost: "水",
@@ -451,7 +469,7 @@
     let monthStaff = [];
 
     function todayTaipei() {
-      const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+      const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bishkek", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
       const map = Object.fromEntries(parts.map(part => [part.type, part.value]));
       return `${map.year}-${map.month}-${map.day}`;
     }
@@ -596,6 +614,94 @@
       document.querySelectorAll("[data-panel]").forEach(panel => {
         panel.classList.toggle("active", panel.dataset.panel === name);
       });
+      if (["hr", "attendance", "prep", "inventory", "waste", "safety", "billing", "settings"].includes(name)) {
+        loadExtraPanel(name).catch(err => setStatus(err.message, "bad"));
+      }
+    }
+
+    async function extraApi(path, options) {
+      const res = await fetch(path, Object.assign({ cache: "no-store" }, options || {}));
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "讀取失敗");
+      return data;
+    }
+
+    async function loadExtraPanel(name) {
+      const date = selectedDate();
+      if (name === "hr") {
+        const data = await extraApi("/api/admin/hr");
+        document.getElementById("hrPanel").innerHTML = `
+          <div class="expense-grid">
+            <div><label>姓名</label><input id="hr_name"></div>
+            <div><label>國籍</label><input id="hr_nation"></div>
+            <div><label>職務</label><input id="hr_role"></div>
+            <div><label>試用到期</label><input id="hr_probation" type="date"></div>
+            <div><label>試用薪資 USD</label><input id="hr_salary" type="number" value="400"></div>
+            <div><label>轉正薪資 USD</label><input id="hr_after" type="number" value="450"></div>
+            <div><label>公司宿舍</label><select id="hr_housing"><option value="0">否，加 USD 50</option><option value="1">是</option></select></div>
+            <div><label>簽證到期</label><input id="hr_visa" type="date"></div>
+            <div><label>工作許可</label><input id="hr_permit" type="date"></div>
+            <div><label>健康證</label><input id="hr_health" type="date"></div>
+          </div>
+          <button type="button" id="saveHr">儲存員工</button>
+          <p>${(data.alerts || []).map(a => `${a.name} ${a.document} ${a.expiry}`).join("；") || "目前沒有到期提醒"}</p>
+          <table><thead><tr><th>姓名</th><th>國籍</th><th>職務</th><th>薪資USD</th><th>住房</th><th>合計</th></tr></thead>
+          <tbody>${(data.staff || []).map(s => `<tr><td>${s.name}</td><td>${s.nationality}</td><td>${s.role}</td><td>${s.salary_usd}</td><td>${s.housing_allowance_usd}</td><td>${s.total_usd}</td></tr>`).join("")}</tbody></table>`;
+      }
+      if (name === "attendance") {
+        const hr = await extraApi("/api/admin/hr");
+        const data = await extraApi(`/api/admin/attendance?month=${date.slice(0, 7)}`);
+        document.getElementById("attendancePanel").innerHTML = `
+          <div class="expense-grid">
+            <div><label>員工</label><select id="att_staff">${(hr.staff || []).map(s => `<option value="${s.id}">${s.name}</option>`).join("")}</select></div>
+            <div><label>日期</label><input id="att_date" type="date" value="${date}"></div>
+            <div><label>上班</label><input id="att_in" type="time" value="10:00"></div>
+            <div><label>下班</label><input id="att_out" type="time" value="22:00"></div>
+            <div><label>請假</label><input id="att_leave" placeholder="空白表示出勤"></div>
+          </div>
+          <button type="button" id="saveAtt">儲存出勤</button>
+          <p>預設班別 10:00–22:00，休息 2 小時。</p>
+          <table><thead><tr><th>姓名</th><th>天數</th><th>工時</th></tr></thead>
+          <tbody>${(data.monthly || []).map(r => `<tr><td>${r.name}</td><td>${r.days}</td><td>${r.hours}</td></tr>`).join("")}</tbody></table>`;
+      }
+      if (name === "prep") {
+        const data = await extraApi(`/api/admin/prep?date=${date}`);
+        document.getElementById("prepPanel").innerHTML = `<table><thead><tr><th>食材</th><th>餐線</th><th>數量</th></tr></thead>
+          <tbody>${(data.purchase || []).map(i => `<tr><td>${i.name}</td><td>${i.line_key === "halal" ? "清真餐" : "台灣餐"}</td><td>${i.qty} ${i.unit}</td></tr>`).join("")}</tbody></table>`;
+      }
+      if (name === "inventory") {
+        const rows = await extraApi("/api/admin/inventory");
+        document.getElementById("inventoryPanel").innerHTML = `
+          <div class="expense-grid"><div><label>品名</label><input id="inv_name"></div><div><label>數量</label><input id="inv_qty" type="number"></div></div>
+          <button type="button" id="saveInv">新增庫存</button>
+          <table><tbody>${rows.map(r => `<tr><td>${r.name}</td><td>${r.qty} ${r.unit}</td></tr>`).join("")}</tbody></table>`;
+      }
+      if (name === "waste") {
+        const rows = await extraApi("/api/admin/waste");
+        document.getElementById("wastePanel").innerHTML = `
+          <div class="expense-grid"><div><label>品項</label><input id="waste_item"></div><div><label>數量</label><input id="waste_qty" type="number"></div><div><label>原因</label><input id="waste_reason"></div></div>
+          <button type="button" id="saveWaste">記錄耗損</button>
+          ${(rows || []).map(r => `<div>${r.report_date} ${r.item} ${r.qty}${r.unit} ${r.reason}</div>`).join("")}`;
+      }
+      if (name === "safety") {
+        const rows = await extraApi("/api/admin/safety");
+        document.getElementById("safetyPanel").innerHTML = `
+          <div class="expense-grid"><div><label>檢查項目</label><input id="safe_item"></div><div><label>結果</label><input id="safe_result"></div></div>
+          <button type="button" id="saveSafe">記錄食安</button>
+          ${(rows || []).map(r => `<div>${r.report_date} ${r.check_item} ${r.result}</div>`).join("")}`;
+      }
+      if (name === "billing") {
+        const data = await extraApi(`/api/admin/billing?start=${date.slice(0, 8)}01&end=${date}`);
+        document.getElementById("billingPanel").innerHTML = `<table><thead><tr><th>單位</th><th>清真餐</th><th>台灣餐</th><th>合計索姆</th></tr></thead>
+          <tbody>${(data.rows || []).map(r => `<tr><td>${r.client}</td><td>${r.halal_amount}</td><td>${r.taiwan_amount}</td><td>${r.total_amount}</td></tr>`).join("")}</tbody></table>
+          <p>合計 ${data.total} 索姆</p>`;
+      }
+      if (name === "settings") {
+        const data = await extraApi("/api/admin/settings");
+        document.getElementById("settingsPanel").innerHTML = (data.meals || []).map((m, i) =>
+          `<div class="expense-grid"><div><label>名稱</label><input data-meal-label="${i}" value="${m.label}"></div><div><label>時間</label><input data-meal-time="${i}" value="${m.time}"></div></div>`
+        ).join("") + `<button type="button" id="saveSettings">儲存四餐設定</button>`;
+      }
     }
 
     async function loadStorageStatus() {
@@ -699,7 +805,7 @@
         <div class="card">
           <div class="card-name">菜金成本</div>
           <div class="card-value">${money(month.cost)}</div>
-          <div class="card-note">台餐 + 柬餐菜金</div>
+          <div class="card-note">台灣餐 + 清真餐菜金</div>
         </div>
         <div class="card">
           <div class="card-name">其他成本</div>
@@ -783,11 +889,11 @@
             <div class="daily-overview-value">${cutoff}</div>
           </div>
           <div class="daily-overview-item">
-            <div class="daily-overview-label">台餐菜金 / 人數</div>
+            <div class="daily-overview-label">台灣餐菜金 / 人數</div>
             <div class="daily-overview-value">${money(totals.taiwanCost)} / ${totals.taiwanCount}</div>
           </div>
           <div class="daily-overview-item">
-            <div class="daily-overview-label">柬餐菜金 / 人數</div>
+            <div class="daily-overview-label">清真餐菜金 / 人數</div>
             <div class="daily-overview-value">${money(totals.cambodiaCost)} / ${totals.cambodiaCount}</div>
           </div>
           <div class="daily-overview-item">
@@ -847,8 +953,8 @@
               <div class="detail-grid">
                 <div class="detail-box">
                   <strong>餐別成本</strong>
-                  台餐菜金 ${money(row.taiwan_food_cost)} / 台餐+健康餐 ${row.taiwan_count} / 平均 <span class="${avgClass(taiwanAvg)}">${averageMoney(taiwanAvg)}</span><br>
-                  柬餐菜金 ${money(row.cambodia_cost)} / 柬餐 ${row.cambodia_count} / 平均 <span class="${avgClass(cambodiaAvg)}">${averageMoney(cambodiaAvg)}</span><br>
+                  台灣餐菜金 ${money(row.taiwan_food_cost)} / 台灣餐 ${row.taiwan_count} / 平均 <span class="${avgClass(taiwanAvg)}">${averageMoney(taiwanAvg)}</span><br>
+                  清真餐菜金 ${money(row.cambodia_cost)} / 清真餐 ${row.cambodia_count} / 平均 <span class="${avgClass(cambodiaAvg)}">${averageMoney(cambodiaAvg)}</span><br>
                   總菜金 ${money(row.total_cost)} / 總人數 ${row.total_count} / 總平均 <span class="${avgClass(row.average)}">${averageMoney(row.average)}</span>
                 </div>
                 <div class="detail-box">
@@ -892,7 +998,7 @@
     }
 
     function cuisineLabel(cuisine) {
-      return { taiwan: "台餐", healthy: "健康餐", cambodia: "柬餐" }[cuisine] || cuisine;
+      return { taiwan: "台灣餐", healthy: "台灣餐", cambodia: "清真餐", halal: "清真餐" }[cuisine] || cuisine;
     }
 
     async function loadDeliveryPreview() {
@@ -992,28 +1098,29 @@
               <thead>
                 <tr>
                   <th>餐別</th>
-                  <th>主食</th>
-                  <th>副食</th>
-                  <th>青菜</th>
-                  <th>湯品</th>
+                  <th>菜色</th>
                 </tr>
               </thead>
               <tbody>
                 ${(day.meals || []).map(meal => `
                   <tr>
                     <td>${data.meal_labels?.[meal.key] || meal.label || meal.key}<br><span class="hint">${meal.time || ""}</span></td>
+                    <td>
                     ${(meal.items || []).map((item, index) => `
-                      <td>
+                      <div>
+                        <div class="hint">${escapeAttr(item.category || "")}</div>
                         <input
                           data-menu-cell
                           data-date="${day.date}"
                           data-meal="${meal.key}"
                           data-index="${index}"
                           data-original="${escapeAttr(item.dish || "")}"
-                          aria-label="${day.date} ${data.meal_labels?.[meal.key] || meal.key} ${itemLabel(index)}"
+                          aria-label="${day.date} ${meal.key} ${item.category || ""}"
                           value="${escapeAttr(item.dish || "")}">
-                      </td>
+                        <input type="file" accept="image/*" data-dish-photo="${escapeAttr(item.dish || "")}" data-dish-category="${escapeAttr(item.category || "")}">
+                      </div>
                     `).join("")}
+                    </td>
                   </tr>
                 `).join("")}
               </tbody>
@@ -1024,6 +1131,19 @@
       document.querySelectorAll("[data-menu-cell]").forEach(input => {
         input.addEventListener("input", () => {
           input.classList.toggle("changed", input.value.trim() !== input.dataset.original.trim());
+        });
+      });
+      document.querySelectorAll("[data-dish-photo]").forEach(input => {
+        input.addEventListener("change", async () => {
+          if (!input.files[0]) return;
+          const form = new FormData();
+          form.append("dish", input.dataset.dishPhoto);
+          form.append("category", input.dataset.dishCategory);
+          form.append("photo", input.files[0]);
+          const res = await fetch("/api/admin/dish-photo", { method: "POST", body: form });
+          const data = await res.json();
+          if (!res.ok) setStatus(data.error || "照片上傳失敗", "bad");
+          else setStatus("菜色照片已上傳", "good");
         });
       });
     }
@@ -1108,6 +1228,17 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "儲存失敗");
+        for (const [id, line] of [["halal_receipt", "halal"], ["taiwan_receipt", "taiwan"]]) {
+          const file = document.getElementById(id)?.files?.[0];
+          if (!file) continue;
+          const form = new FormData();
+          form.append("date", date);
+          form.append("line_key", line);
+          form.append("photo", file);
+          const upload = await fetch("/api/admin/receipt-photo", { method: "POST", body: form });
+          const uploaded = await upload.json();
+          if (!upload.ok) throw new Error(uploaded.error || "收據上傳失敗");
+        }
         await load();
         setStatus(`${date} 菜金已儲存`, "good");
       } finally {
@@ -1211,6 +1342,42 @@
     });
     document.getElementById("reload").addEventListener("click", () => load().catch(err => setStatus(err.message, "bad")));
     document.getElementById("saveExpense").addEventListener("click", () => saveExpense().catch(err => setStatus(err.message, "bad")));
+    document.addEventListener("click", event => {
+      const actions = {
+        saveHr: () => extraApi("/api/admin/hr", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+          name: document.getElementById("hr_name").value,
+          nationality: document.getElementById("hr_nation").value,
+          role: document.getElementById("hr_role").value,
+          probation_end: document.getElementById("hr_probation").value,
+          salary_usd: Number(document.getElementById("hr_salary").value || 400),
+          salary_after_usd: Number(document.getElementById("hr_after").value || 450),
+          company_housing: document.getElementById("hr_housing").value === "1",
+          visa_expiry: document.getElementById("hr_visa").value,
+          work_permit_expiry: document.getElementById("hr_permit").value,
+          health_cert_expiry: document.getElementById("hr_health").value
+        })}).then(() => loadExtraPanel("hr")),
+        saveAtt: () => extraApi("/api/admin/attendance", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+          staff_id: Number(document.getElementById("att_staff").value),
+          work_date: document.getElementById("att_date").value,
+          clock_in: document.getElementById("att_in").value,
+          clock_out: document.getElementById("att_out").value,
+          leave_type: document.getElementById("att_leave").value
+        })}).then(() => loadExtraPanel("attendance")),
+        saveInv: () => extraApi("/api/admin/inventory", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+          name: document.getElementById("inv_name").value, qty: Number(document.getElementById("inv_qty").value || 0)
+        })}).then(() => loadExtraPanel("inventory")),
+        saveWaste: () => extraApi("/api/admin/waste", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+          item: document.getElementById("waste_item").value, qty: Number(document.getElementById("waste_qty").value || 0), reason: document.getElementById("waste_reason").value, date: selectedDate()
+        })}).then(() => loadExtraPanel("waste")),
+        saveSafe: () => extraApi("/api/admin/safety", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+          check_item: document.getElementById("safe_item").value, result: document.getElementById("safe_result").value, date: selectedDate()
+        })}).then(() => loadExtraPanel("safety")),
+        saveSettings: () => extraApi("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+          meals: [0, 1, 2, 3].map(i => ({ key: ["breakfast", "lunch", "dinner", "late_night"][i], label: document.querySelector(`[data-meal-label="${i}"]`).value, time: document.querySelector(`[data-meal-time="${i}"]`).value }))
+        })}).then(() => setStatus("四餐設定已儲存", "good"))
+      };
+      if (actions[event.target.id]) actions[event.target.id]().catch(err => setStatus(err.message, "bad"));
+    });
     document.getElementById("saveMonthOverhead").addEventListener("click", () => saveMonthOverhead().catch(err => setStatus(err.message, "bad")));
     document.getElementById("saveMonthStaff").addEventListener("click", () => saveMonthStaff().catch(err => setStatus(err.message, "bad")));
     document.getElementById("addMonthStaff").addEventListener("click", () => {

@@ -4,7 +4,7 @@ import time
 import unicodedata
 
 
-os.environ["TZ"] = "Asia/Taipei"
+os.environ["TZ"] = "Asia/Bishkek"
 if hasattr(time, "tzset"):
     time.tzset()
 

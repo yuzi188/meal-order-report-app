@@ -274,7 +274,7 @@
     <section class="hero">
       <div class="hero-row">
         <div>
-          <h1>&#24282;&#25151;</h1>
+          <h1>比什凱克食堂</h1>
           <div class="date-text" id="menuDate">&#36617;&#20837;&#20170;&#26085;&#33756;&#21934;&#20013;</div>
         </div>
         <div class="pill">&#20808;&#36984;&#39184;&#21029;</div>
@@ -336,9 +336,8 @@
             <thead>
               <tr>
                 <th>&#39184;&#21029;</th>
-                <th>&#21488;&#39184;</th>
-                <th>&#20581;&#24247;&#39184;</th>
-                <th>&#26596;&#22484;&#23528;&#39184;</th>
+                <th>台灣餐</th>
+                <th>清真餐</th>
                 <th>&#21512;&#35336;</th>
               </tr>
             </thead>
@@ -440,9 +439,8 @@
             <label for="opinionCuisine">平常吃哪一類</label>
             <select id="opinionCuisine">
               <option value="都有吃">都有吃</option>
-              <option value="台餐">台餐</option>
-              <option value="柬餐">柬餐</option>
-              <option value="健康餐">健康餐</option>
+              <option value="台灣餐">台灣餐</option>
+              <option value="清真餐">清真餐</option>
               <option value="不固定">不固定</option>
             </select>
           </div>
@@ -508,7 +506,7 @@
               <option value="不吃牛要更清楚">不吃牛要更清楚</option>
               <option value="不吃豬要更清楚">不吃豬要更清楚</option>
               <option value="不吃海鮮要更清楚">不吃海鮮要更清楚</option>
-              <option value="健康餐要改善">健康餐要改善</option>
+              <option value="清真餐要改善">清真餐要改善</option>
               <option value="素食需求">素食需求</option>
             </select>
           </div>
@@ -528,7 +526,7 @@
           </div>
           <div class="qa-item">
             <div class="qa-question"><span class="qa-step">Q4</span><span>明年希望增加什麼菜？</span></div>
-            <textarea id="opinionWish" maxlength="700" placeholder="例如：海南雞飯、牛肉麵、更多柬埔寨菜"></textarea>
+            <textarea id="opinionWish" maxlength="700" placeholder="例如：羊肉抓飯、牛肉麵、更多清真菜"></textarea>
           </div>
           <div class="qa-item">
             <div class="qa-question"><span class="qa-step">Q5</span><span>哪些菜希望常出？</span></div>
@@ -575,13 +573,14 @@
       addLine: "\u65b0\u589e\u4e00\u5217",
       del: "\u522a",
       notePlaceholder: "\u5099\u8a3b\uff1a\u4e0d\u5403\u8c6c\u3001\u4e0d\u5403\u725b\u3001\u4e0d\u5403\u6d77\u9bae\u3001\u5065\u5eb7\u9910\u3001\u5305\u98ef\u76d2",
-      taiwan: "\u53f0\u9910",
-      healthy: "\u5065\u5eb7\u9910",
-      cambodia: "\u67ec\u9910",
+      taiwan: "台灣餐",
+      healthy: "台灣餐",
+      cambodia: "清真餐",
+      halal: "清真餐",
       portion: "\u4efd"
     };
     const mealNames = { breakfast: "\u65e9\u9910", lunch: "\u5348\u9910", dinner: "\u665a\u9910", late_night: "\u5bb5\u591c" };
-    const cuisineNames = { taiwan: t.taiwan, healthy: t.healthy, cambodia: t.cambodia };
+    const cuisineNames = { taiwan: t.taiwan, healthy: t.taiwan, cambodia: t.halal, halal: t.halal };
     let currentDate = "";
     let currentMenu = null;
     let currentSummary = null;
@@ -603,7 +602,7 @@
 
     function todayTaipei() {
       const parts = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit"
+        timeZone: "Asia/Bishkek", year: "numeric", month: "2-digit", day: "2-digit"
       }).formatToParts(new Date());
       const map = Object.fromEntries(parts.map(p => [p.type, p.value]));
       return `${map.year}-${map.month}-${map.day}`;
@@ -656,7 +655,13 @@
       }[char]));
     }
 
-    async function load(date = todayTaipei()) {
+    function tomorrowBishkek() {
+      const [year, month, day] = todayTaipei().split("-").map(Number);
+      const next = new Date(Date.UTC(year, month - 1, day + 1));
+      return next.toISOString().slice(0, 10);
+    }
+
+    async function load(date = tomorrowBishkek()) {
       currentDate = date;
       document.getElementById("dateInput").value = date;
       const res = await fetch(`/api/today?date=${encodeURIComponent(date)}&_=${Date.now()}`, { cache: "no-store" });
@@ -771,7 +776,6 @@
             <div class="location-panel">${locationButtons(selectedLocation, mealKey)}</div>
           </td>
           <td><input class="count-input" type="number" min="0" step="1" inputmode="numeric" data-field="taiwan_count" value="${taiwanCount}"></td>
-          <td><input class="count-input" type="number" min="0" step="1" inputmode="numeric" data-field="healthy_count" value="${healthyCount}"></td>
           <td><input class="count-input" type="number" min="0" step="1" inputmode="numeric" data-field="cambodia_count" value="${cambodiaCount}"></td>
           <td>${isRestrictionNote ? "" : `<button class="remove" type="button" data-remove-line>${t.del}</button>`}</td>
         </tr>
@@ -788,7 +792,7 @@
           counts[detail.cuisine] += Number(detail.count || 0);
         }
         return counts;
-      }, { taiwan: 0, healthy: 0, cambodia: 0 });
+      }, { taiwan: 0, healthy: 0, cambodia: 0, halal: 0 });
     }
 
     function addLine(mealKey) {
@@ -800,11 +804,12 @@
       if (restrictionLocationsForMeal(mealKey).includes(location)) {
         return countsForRestriction(mealKey, location);
       }
-      const counts = { taiwan: 0, healthy: 0, cambodia: 0 };
+      const counts = { taiwan: 0, healthy: 0, cambodia: 0, halal: 0 };
       const rows = (currentSummary && currentSummary.rows) || [];
       rows.forEach(row => {
-        if (row.unit === activeDepartment && row.meal_key === mealKey && row.delivery_location === location && counts[row.cuisine] !== undefined) {
-          counts[row.cuisine] += Number(row.count || 0);
+        const cuisine = row.cuisine === "halal" || row.cuisine === "cambodia" ? "cambodia" : (row.cuisine === "healthy" ? "taiwan" : row.cuisine);
+        if (row.unit === activeDepartment && row.meal_key === mealKey && row.delivery_location === location && counts[cuisine] !== undefined) {
+          counts[cuisine] += Number(row.count || 0);
         }
       });
       const mealRestrictions = (currentSummary && currentSummary.restrictions && currentSummary.restrictions[mealKey]) || {};
@@ -819,8 +824,9 @@
     }
 
     function currentMealTotal(mealKey) {
-      if (!currentSummary) return { taiwan: 0, healthy: 0, cambodia: 0, total: 0 };
-      return currentSummary.totals[mealKey] || { taiwan: 0, healthy: 0, cambodia: 0, total: 0 };
+      if (!currentSummary) return { taiwan: 0, healthy: 0, cambodia: 0, halal: 0, total: 0 };
+      const row = currentSummary.totals[mealKey] || { taiwan: 0, healthy: 0, cambodia: 0, halal: 0, total: 0 };
+      return { ...row, cambodia: row.halal || row.cambodia || 0, halal: row.halal || row.cambodia || 0 };
     }
 
     function restrictionPills(mealKey) {
@@ -909,9 +915,8 @@
           </div>
           <div class="meal-current">
             <div><strong>${activeTotal.total}</strong><span>合計</span></div>
-            <div><strong>${activeTotal.taiwan}</strong><span>台餐</span></div>
-            <div><strong>${activeTotal.healthy}</strong><span>健康餐</span></div>
-            <div><strong>${activeTotal.cambodia}</strong><span>柬餐</span></div>
+            <div><strong>${activeTotal.taiwan}</strong><span>台灣餐</span></div>
+            <div><strong>${activeTotal.cambodia || activeTotal.halal || 0}</strong><span>清真餐</span></div>
           </div>
         </article>
       `;
@@ -942,9 +947,8 @@
           <div class="dishes">${dishes}</div>
           <div class="meal-current">
             <div><strong>${activeTotal.total}</strong><span>合計</span></div>
-            <div><strong>${activeTotal.taiwan}</strong><span>台餐</span></div>
-            <div><strong>${activeTotal.healthy}</strong><span>健康餐</span></div>
-            <div><strong>${activeTotal.cambodia}</strong><span>柬餐</span></div>
+            <div><strong>${activeTotal.taiwan}</strong><span>台灣餐</span></div>
+            <div><strong>${activeTotal.cambodia || activeTotal.halal || 0}</strong><span>清真餐</span></div>
           </div>
           <div class="lines table-wrap">
             <div class="input-table">
@@ -953,8 +957,7 @@
                   <tr>
                     <th>\u9001\u9910\u5730\u9ede</th>
                     <th>${t.taiwan}</th>
-                    <th>${t.healthy}</th>
-                    <th>${t.cambodia}</th>
+                    <th>${t.halal}</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -976,7 +979,7 @@
 
     function renderSummary(summary) {
       currentSummary = summary;
-      const entries = currentMenu ? currentMenu.meals.map(meal => [meal.key, summary.totals[meal.key] || { taiwan: 0, healthy: 0, cambodia: 0, total: 0 }, meal]) : [];
+      const entries = currentMenu ? currentMenu.meals.map(meal => [meal.key, summary.totals[meal.key] || { taiwan: 0, healthy: 0, cambodia: 0, halal: 0, total: 0 }, meal]) : [];
       document.getElementById("summaryCards").innerHTML = entries.map(([key, row, meal]) => {
         const menuLines = meal.items
           .filter(item => item.dish)
@@ -988,8 +991,7 @@
             <div class="metric-total">${row.total}</div>
             <div class="metric-split">
               <span class="split-pill tw">台 ${row.taiwan}</span>
-              <span class="split-pill healthy">健 ${row.healthy}</span>
-              <span class="split-pill kh">柬 ${row.cambodia}</span>
+              <span class="split-pill kh">清 ${row.halal || row.cambodia || 0}</span>
             </div>
             ${restrictionPills(key) ? `<div class="metric-restrictions">${restrictionPills(key)}</div>` : ""}
             <div class="menu-list">${menuLines}</div>
@@ -998,14 +1000,13 @@
       }).join("");
       renderCountMealTabs();
 
-      const activeTotal = summary.totals[activeMeal] || { taiwan: 0, healthy: 0, cambodia: 0, total: 0 };
+      const activeTotal = summary.totals[activeMeal] || { taiwan: 0, healthy: 0, cambodia: 0, halal: 0, total: 0 };
       document.getElementById("reportTitle").textContent = `${mealNames[activeMeal]} ${t.todayMenu}`;
       document.getElementById("summaryRows").innerHTML = `
         <tr>
           <td>${mealNames[activeMeal]}</td>
           <td>${activeTotal.taiwan}</td>
-          <td>${activeTotal.healthy}</td>
-          <td>${activeTotal.cambodia}</td>
+          <td>${activeTotal.halal || activeTotal.cambodia || 0}</td>
           <td>${activeTotal.total}</td>
         </tr>
       `;
@@ -1126,7 +1127,7 @@
         const mealKey = box.dataset.lines;
         box.querySelectorAll(".line").forEach((line, index) => {
           const taiwanCount = Number(line.querySelector('[data-field="taiwan_count"]').value || 0);
-          const healthyCount = Number(line.querySelector('[data-field="healthy_count"]').value || 0);
+          const healthyCount = 0;
           const cambodiaCount = Number(line.querySelector('[data-field="cambodia_count"]').value || 0);
           const deliveryLocation = line.dataset.location || deliveryLocations[0] || "";
           if (taiwanCount > 0) {
@@ -1152,7 +1153,7 @@
           if (cambodiaCount > 0) {
             entries.push({
               meal_key: mealKey,
-              cuisine: "cambodia",
+              cuisine: "halal",
               count: cambodiaCount,
               delivery_location: deliveryLocation,
               note: "",

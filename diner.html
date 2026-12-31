@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>員工用餐</title>
+  <script src="/i18n.js"></script>
+  <style>
+    :root { font-family: system-ui, "Noto Sans TC", sans-serif; color: #f6f3e7; background: #080b10; }
+    body { margin: 0; background: #080b10; }
+    .app { max-width: 920px; margin: 0 auto; padding: 12px; }
+    h1 { color: #f5c84b; }
+    .tabs, .row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+    button, select, input, textarea { min-height: 40px; border-radius: 8px; font: inherit; }
+    .tab { border: 1px solid #f5c84b; background: transparent; color: #f5c84b; padding: 0 12px; font-weight: 800; }
+    .tab.active, button { background: #f5c84b; color: #1b1403; border: 1px solid #f5c84b; font-weight: 900; }
+    .panel { background: #111720; border: 1px solid #29313d; border-radius: 8px; padding: 12px; margin-bottom: 10px; }
+    .dish { margin: 6px 0; }
+    img { width: 100%; max-width: 280px; border-radius: 8px; background: #0d131c; }
+    input, select, textarea { width: 100%; background: #0d131c; color: #f6f3e7; border: 1px solid #29313d; padding: 8px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border-bottom: 1px solid #29313d; padding: 8px; text-align: center; }
+    .muted { color: #aeb7c2; }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <div class="row" style="justify-content:space-between;align-items:center">
+      <h1 data-i18n="dinerName">員工用餐</h1>
+      <select id="langSelect"><option value="zh-Hant">繁中</option><option value="ru">Русский</option><option value="ur">اردو</option></select>
+    </div>
+    <section class="tabs">
+      <button class="tab active" data-view="today">今日菜單</button>
+      <button class="tab" data-view="tomorrow">明日菜單</button>
+      <button class="tab" data-view="counts">人數回報</button>
+      <button class="tab" data-view="rate">菜色評分</button>
+    </section>
+    <section id="content"></section>
+  </main>
+  <script>
+    const langSelect = document.getElementById("langSelect");
+    langSelect.value = CanteenI18n.currentLang();
+    langSelect.addEventListener("change", () => CanteenI18n.setLang(langSelect.value));
+    CanteenI18n.applyI18n();
+    let todayData = null;
+    let view = "today";
+
+    async function api(path, options) {
+      const res = await fetch(path, Object.assign({ cache: "no-store" }, options || {}));
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "讀取失敗");
+      return data;
+    }
+
+    function menuHtml(data) {
+      return (data.menu.meals || []).map(meal => `
+        <section class="panel">
+          <h2>${meal.label} ${meal.time}</h2>
+          ${(meal.items || []).filter(item => item.dish).map(item => `
+            <div class="dish">
+              <div class="muted">${item.category}</div>
+              <strong>${item.dish}</strong>
+              <div><img src="/api/dish-image?dish=${encodeURIComponent(item.dish)}&category=${encodeURIComponent(item.category || "")}" alt="${item.dish}"></div>
+            </div>`).join("")}
+        </section>`).join("");
+    }
+
+    async function showView(next) {
+      view = next;
+      document.querySelectorAll("[data-view]").forEach(btn => btn.classList.toggle("active", btn.dataset.view === view));
+      const content = document.getElementById("content");
+      if (view === "today") content.innerHTML = menuHtml(await api(`/api/today?date=${todayData.today}`));
+      if (view === "tomorrow") content.innerHTML = menuHtml(await api(`/api/today?date=${todayData.tomorrow}`));
+      if (view === "counts") {
+        const data = await api(`/api/today?date=${todayData.tomorrow}`);
+        const locked = data.window && (data.window.locked || !data.window.open);
+        content.innerHTML = `<section class="panel">
+          <p>請回報明天人數。前一天全天可改，最後一次為準；當天鎖定。</p>
+          <label>單位</label>
+          <select id="unitSelect">${data.units.map(unit => `<option>${unit}</option>`).join("")}</select>
+          <table><thead><tr><th>餐別</th><th>清真餐</th><th>台灣餐</th></tr></thead>
+          <tbody>${data.menu.meals.map(meal => `<tr><td>${meal.label}</td>
+            <td><input type="number" min="0" data-meal="${meal.key}" data-line="halal" value="0"></td>
+            <td><input type="number" min="0" data-meal="${meal.key}" data-line="taiwan" value="0"></td></tr>`).join("")}</tbody></table>
+          <button id="saveCounts" ${locked ? "disabled" : ""}>送出明日人數</button>
+          <p id="status"></p>
+        </section>`;
+        document.getElementById("saveCounts").onclick = async () => {
+          const entries = [...document.querySelectorAll("#content input[data-meal]")].map(input => ({
+            meal_key: input.dataset.meal,
+            cuisine: input.dataset.line,
+            count: Number(input.value || 0),
+            delivery_location: "食堂",
+            line_key: `${input.dataset.meal}-${input.dataset.line}`
+          })).filter(entry => entry.count > 0);
+          try {
+            await api("/api/report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+              date: todayData.tomorrow, unit: document.getElementById("unitSelect").value, entries
+            })});
+            document.getElementById("status").textContent = "已送出";
+          } catch (err) { document.getElementById("status").textContent = err.message; }
+        };
+      }
+      if (view === "rate") {
+        const data = await api(`/api/today?date=${todayData.today}`);
+        const dishes = [];
+        data.menu.meals.forEach(meal => meal.items.filter(item => item.dish).forEach(item => dishes.push({ ...item, meal: meal.key })));
+        content.innerHTML = `<section class="panel">
+          <label>菜色</label>
+          <select id="dishSelect">${dishes.map((dish, index) => `<option value="${index}">${dish.category} / ${dish.dish}</option>`).join("")}</select>
+          <label>評分 1-5</label>
+          <select id="scoreSelect">${[1,2,3,4,5].map(n => `<option>${n}</option>`).join("")}</select>
+          <label>留言</label><textarea id="commentBox"></textarea>
+          <button id="saveRating">送出評分</button>
+          <p id="status"></p>
+        </section>`;
+        document.getElementById("saveRating").onclick = async () => {
+          const dish = dishes[Number(document.getElementById("dishSelect").value)];
+          try {
+            await api("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+              date: todayData.today, kind: "rating", meal_key: dish.meal, rating: Number(document.getElementById("scoreSelect").value),
+              topic: dish.dish, message: document.getElementById("commentBox").value
+            })});
+            document.getElementById("status").textContent = "已送出評分";
+          } catch (err) { document.getElementById("status").textContent = err.message; }
+        };
+      }
+    }
+
+    document.querySelector(".tabs").addEventListener("click", event => {
+      const btn = event.target.closest("[data-view]");
+      if (btn) showView(btn.dataset.view);
+    });
+    api("/api/today").then(data => { todayData = data; return showView("today"); });
+  </script>
+</body>
+</html>
