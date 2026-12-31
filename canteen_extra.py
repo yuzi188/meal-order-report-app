@@ -21,14 +21,20 @@ NON_HALAL_KEYWORDS = [
     "滷肉", "爌肉", "控肉", "豬", "米酒", "料理酒", "味醂", "mirin", "紹興", "花雕",
     "啤酒", "紅酒", "白酒", "酒精", "料酒", "pork", "lard", "bacon", "ham", "alcohol", "wine",
 ]
-WEEKLY_TEMPLATE = {
-    0: {
+MONTH_DAY_MENUS = [
+    {
         "halal": {"breakfast": ["牛肉蛋餅", "豆漿"], "lunch": ["羊肉抓飯", "蔬菜湯"], "dinner": ["烤雞腿", "番茄炒蛋"], "late_night": ["牛肉湯麵"]},
         "taiwan": {"breakfast": ["飯糰", "奶茶"], "lunch": ["滷肉飯", "燙青菜"], "dinner": ["三杯雞", "貢丸湯"], "late_night": ["牛肉麵"]},
     },
-}
-for weekday in range(1, 7):
-    WEEKLY_TEMPLATE[weekday] = WEEKLY_TEMPLATE[0]
+    {
+        "halal": {"breakfast": ["雞肉粥", "奶茶"], "lunch": ["牛肉麵", "炒青菜"], "dinner": ["羊肉湯", "烤餅"], "late_night": ["雞肉湯麵"]},
+        "taiwan": {"breakfast": ["蛋餅", "豆漿"], "lunch": ["雞腿飯", "燙青菜"], "dinner": ["宮保雞丁", "玉米湯"], "late_night": ["陽春麵"]},
+    },
+    {
+        "halal": {"breakfast": ["牛肉湯餃", "紅茶"], "lunch": ["抓飯", "黃瓜沙拉"], "dinner": ["烤魚", "蔬菜湯"], "late_night": ["牛肉餛飩"]},
+        "taiwan": {"breakfast": ["蘿蔔糕", "奶茶"], "lunch": ["滷雞腿飯", "炒高麗菜"], "dinner": ["糖醋雞", "紫菜湯"], "late_night": ["滷味拼盤"]},
+    },
+]
 
 INGREDIENTS = {
     "羊肉抓飯": [{"name": "羊肉", "qty": 0.12, "unit": "kg"}, {"name": "米", "qty": 0.15, "unit": "kg"}],
@@ -74,7 +80,7 @@ def meals_config(get_setting):
 def generated_day(report_date, meals=None):
     day = datetime.strptime(report_date, "%Y-%m-%d")
     meals = meals or DEFAULT_MEALS
-    template = WEEKLY_TEMPLATE[day.weekday()]
+    template = MONTH_DAY_MENUS[(day.day - 1) % len(MONTH_DAY_MENUS)]
     result_meals = []
     for meal in meals:
         items = []
@@ -104,6 +110,11 @@ def generated_menu(start_date, end_date, meals=None):
 def init_extra_tables(conn):
     conn.executescript(
         """
+        CREATE TABLE IF NOT EXISTS monthly_menu_days (
+            report_date TEXT PRIMARY KEY,
+            payload TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS dish_photos (
             dish TEXT NOT NULL,
             category TEXT NOT NULL DEFAULT '',

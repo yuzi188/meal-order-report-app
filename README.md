@@ -44,7 +44,7 @@ To keep statistics after redeploys:
 - Mini-app date picker, meal tabs, department counts, delivery table, feedback
 - Telegram `/start`, 今日菜單, 送餐總表, 送餐總數, 人數回報, 每日菜金
 - Daily cost: pork / vegetable / frozen count into Taiwanese food cost; the other line is entered separately
-- Admin overview, monthly cost, daily input, 5-day totals, fixed counts, storage
+- Admin overview, monthly cost, daily input, 5-day totals, monthly total menu, fixed counts, storage
 
 ## Bishkek additions
 

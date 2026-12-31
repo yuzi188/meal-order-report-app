@@ -54,6 +54,30 @@ class BishkekTests(unittest.TestCase):
         self.assertEqual(row["row"]["taiwan_food_cost"], 300)
         self.assertEqual(row["row"]["currency"], "KGS")
 
+    def test_monthly_menu(self):
+        month = app.today_key()[:7]
+        data = app.month_menu(month)
+        start, end = app.month_bounds(month)
+        self.assertEqual(len(data["days"]), (end - start).days + 1)
+        first = data["days"][0]
+        second = data["days"][1]
+        self.assertNotEqual(
+            [item["dish"] for item in first["meals"][1]["items"]],
+            [item["dish"] for item in second["meals"][1]["items"]],
+        )
+        target = data["days"][2]["date"]
+        other = data["days"][3]["date"]
+        original_other = [item["dish"] for item in app.month_menu(month)["days"][3]["meals"][1]["items"]]
+        app.save_menu_updates({
+            "month": month,
+            "updates": [{"date": target, "meal_key": "lunch", "item_index": 0, "dish": "烤羊肉"}],
+        })
+        updated = app.month_menu(month)
+        day = next(item for item in updated["days"] if item["date"] == target)
+        other_day = next(item for item in updated["days"] if item["date"] == other)
+        self.assertEqual(day["meals"][1]["items"][0]["dish"], "烤羊肉")
+        self.assertEqual([item["dish"] for item in other_day["meals"][1]["items"]], original_other)
+
     def test_bot_parse(self):
         payload = app.parse_bot_3f_report("一廠\n午餐 清真 10 台灣 4")
         self.assertEqual(payload["unit"], "一廠")

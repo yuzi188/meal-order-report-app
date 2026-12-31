@@ -152,7 +152,7 @@
       <button class="tab" data-tab="period">每5天</button>
       <button class="tab" data-tab="delivery">送餐總表</button>
       <button class="tab" data-tab="feedback">評價留言</button>
-      <button class="tab" data-tab="monthMenu">當月總菜單</button>
+      <button class="tab" data-tab="monthMenu">每月總菜單</button>
       <button class="tab" data-tab="fixed">固定人數</button>
       <button class="tab" data-tab="storage">資料庫</button>
       <button class="tab" data-tab="hr">人事</button>
@@ -371,18 +371,15 @@
     </section>
 
     <section class="panel tab-panel" data-panel="monthMenu">
-      <h2>當月總菜單</h2>
+      <h2>每月總菜單</h2>
       <div class="menu-toolbar">
-        <div class="hint">直接修改菜名後按「保存菜單」。保存後，小程序、菜色圖片、機器人查詢都會同步使用新版菜名。</div>
+        <div class="hint">這裡是每月總菜單。每一天都可以分開改菜名，改完按「保存菜單」。保存後，小程序、菜色照片、機器人查詢都會同步。</div>
         <div>
           <button id="reloadMonthMenu" class="ghost" type="button">重新讀取</button>
           <button id="saveMonthMenu" type="button">保存菜單</button>
         </div>
       </div>
-      <div class="menu-month-tabs" aria-label="菜單月份">
-        <button class="menu-month-tab" type="button" data-menu-month-choice="2026-08">8月菜單</button>
-        <button class="menu-month-tab" type="button" data-menu-month-choice="2026-09">9月菜單</button>
-      </div>
+      <div class="menu-month-tabs" id="menuMonthTabs" aria-label="菜單月份"></div>
       <div id="monthMenuWrap"></div>
     </section>
 
@@ -1148,8 +1145,26 @@
       });
     }
 
+    function monthChoiceKeys(centerMonth) {
+      const [year, month] = centerMonth.split("-").map(Number);
+      return [-1, 0, 1, 2].map(offset => {
+        const date = new Date(Date.UTC(year, month - 1 + offset, 1));
+        return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+      });
+    }
+
+    function renderMonthTabs(activeMonth) {
+      const box = document.getElementById("menuMonthTabs");
+      if (!box) return;
+      box.innerHTML = monthChoiceKeys(activeMonth).map(month => {
+        const label = `${Number(month.slice(5))}月總菜單`;
+        return `<button class="menu-month-tab ${month === activeMonth ? "active" : ""}" type="button" data-menu-month-choice="${month}">${label}</button>`;
+      }).join("");
+    }
+
     async function loadMonthMenu() {
       const month = document.getElementById("monthInput").value || todayTaipei().slice(0, 7);
+      renderMonthTabs(month);
       const res = await fetch(`/api/admin/month-menu?month=${encodeURIComponent(month)}`, { cache: "no-store" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "菜單讀取失敗");

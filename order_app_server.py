@@ -189,10 +189,68 @@ def current_meals():
         return json.loads(json.dumps(canteen_extra.DEFAULT_MEALS))
 
 
+def month_bounds(month_key):
+    year, month = [int(part) for part in str(month_key)[:7].split("-")]
+    start = datetime(year, month, 1).date()
+    if month == 12:
+        end = datetime(year + 1, 1, 1).date() - timedelta(days=1)
+    else:
+        end = datetime(year, month + 1, 1).date() - timedelta(days=1)
+    return start, end
+
+
+def stored_monthly_days():
+    init_db()
+    with sqlite3.connect(DB_PATH) as conn:
+        rows = conn.execute("SELECT report_date, payload FROM monthly_menu_days").fetchall()
+    stored = {}
+    for report_date, payload in rows:
+        try:
+            stored[report_date] = json.loads(payload)
+        except Exception:
+            continue
+    return stored
+
+
+def save_monthly_day(report_date, day):
+    init_db()
+    now = datetime.now().isoformat(timespec="seconds")
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            """
+            INSERT INTO monthly_menu_days (report_date, payload, updated_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(report_date) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at
+            """,
+            (report_date, json.dumps(day, ensure_ascii=False), now),
+        )
+
+
 def generated_base_menu():
-    start = (app_now().date() - timedelta(days=31)).isoformat()
-    end = (app_now().date() + timedelta(days=62)).isoformat()
-    return canteen_extra.generated_menu(start, end, current_meals())
+    today = app_now().date()
+    months = []
+    cursor = today.replace(day=1)
+    for offset in (-1, 0, 1, 2):
+        month = cursor.month + offset
+        year = cursor.year
+        while month <= 0:
+            month += 12
+            year -= 1
+        while month > 12:
+            month -= 12
+            year += 1
+        months.append(f"{year:04d}-{month:02d}")
+    menu = {}
+    stored = stored_monthly_days()
+    meals = current_meals()
+    for month_key in months:
+        start, end = month_bounds(month_key)
+        current = start
+        while current <= end:
+            key = current.isoformat()
+            menu[key] = stored.get(key) or canteen_extra.generated_day(key, meals)
+            current += timedelta(days=1)
+    return menu
 
 
 def load_menu():
@@ -1353,13 +1411,17 @@ def save_menu_change(change):
 
 
 def month_menu(month):
+    prefix = str(month or today_key())[:7]
+    start, end = month_bounds(prefix)
     menu = load_menu()
-    prefix = str(month or "")[:7]
+    stored = stored_monthly_days()
     days = []
-    for date in sorted(menu):
-        if prefix and not date.startswith(prefix):
-            continue
-        days.append({"date": date, **menu[date]})
+    current = start
+    while current <= end:
+        key = current.isoformat()
+        day = menu.get(key) or stored.get(key) or canteen_extra.generated_day(key, current_meals())
+        days.append({"date": key, **day})
+        current += timedelta(days=1)
     return {
         "month": prefix,
         "meal_labels": {
@@ -1427,6 +1489,10 @@ def save_menu_updates(payload):
                     (report_date, meal_key, item_index, category, old_dish, new_dish, updated_at),
                 )
     month = str(payload.get("month") or (cleaned[0][0][:7] if cleaned else ""))[:7]
+    updated_menu = load_menu()
+    for report_date in sorted({row[0] for row in cleaned}):
+        if report_date in updated_menu:
+            save_monthly_day(report_date, updated_menu[report_date])
     return {"ok": True, "saved": len(cleaned), "menu": month_menu(month)}
 
 
