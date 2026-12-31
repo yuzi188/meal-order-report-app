@@ -146,9 +146,10 @@ class BishkekTests(unittest.TestCase):
             )
         data = app.extra_admin_get("/api/admin/inventory", {})
         potato = next(item for item in data["items"] if item["name_zh"] == "馬鈴薯")
-        self.assertEqual(potato["qty"], 15)
+        self.assertEqual(potato["inbound_qty"], 15)
         self.assertEqual(potato["last_price"], 22)
         self.assertEqual(potato["source"], "receipt")
+        self.assertEqual(potato["qty"], round(potato["inbound_qty"] - potato["used_qty"] - potato["waste_qty"], 3))
 
     def test_bot_parse(self):
         payload = app.parse_bot_3f_report("一廠\n午餐 清真 10 台灣 4")

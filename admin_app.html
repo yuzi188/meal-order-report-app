@@ -650,9 +650,12 @@
         const data = await extraApi("/api/admin/inventory");
         const rows = data.items || data || [];
         document.getElementById("inventoryPanel").innerHTML = `
-          <div class="hint">庫存依每日輸入拍下的收據自動入庫，品名以中文顯示。</div>
-          <table><thead><tr><th>餐線</th><th>中文品名</th><th>收據原文</th><th>數量</th><th>最近單價</th></tr></thead>
-          <tbody>${rows.map(r => `<tr><td>${r.line_key === "halal" ? "清真餐" : r.line_key === "taiwan" ? "台灣餐" : "其他"}</td><td>${r.name_zh || r.name}</td><td>${r.original_name || ""}</td><td>${r.qty} ${r.unit || ""}</td><td>${r.last_price || 0}</td></tr>`).join("")}</tbody></table>
+          <div class="hint">收據自動入庫。當天菜單和人數會自動扣掉已使用數量，不用再手動改庫存。</div>
+          <table><thead><tr><th>餐線</th><th>中文品名</th><th>入庫</th><th>已用</th><th>耗損</th><th>剩餘</th><th>最近單價</th></tr></thead>
+          <tbody>${rows.map(r => `<tr><td>${r.line_key === "halal" ? "清真餐" : r.line_key === "taiwan" ? "台灣餐" : "其他"}</td><td>${r.name_zh || r.name}</td><td>${r.inbound_qty ?? r.qty} ${r.unit || ""}</td><td>${r.used_qty || 0}</td><td>${r.waste_qty || 0}</td><td>${r.qty} ${r.unit || ""}</td><td>${r.last_price || 0}</td></tr>`).join("")}</tbody></table>
+          <h3>自動用量</h3>
+          <table><thead><tr><th>日期</th><th>餐線</th><th>品名</th><th>用量</th></tr></thead>
+          <tbody>${(data.usage || []).map(r => `<tr><td>${r.report_date}</td><td>${r.line_key === "halal" ? "清真餐" : "台灣餐"}</td><td>${r.name}</td><td>${r.qty} ${r.unit || ""}</td></tr>`).join("")}</tbody></table>
           <h3>收據入庫紀錄</h3>
           <table><thead><tr><th>日期</th><th>廠商</th><th>中文品名</th><th>數量</th><th>單價</th><th>金額</th></tr></thead>
           <tbody>${(data.receipts || []).map(r => `<tr><td>${r.report_date}</td><td>${r.vendor_name}</td><td>${r.name_zh || r.item_name}</td><td>${r.qty} ${r.unit || ""}</td><td>${r.unit_price}</td><td>${r.amount}</td></tr>`).join("")}</tbody></table>`;

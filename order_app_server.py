@@ -3661,6 +3661,53 @@ def rebuild_inventory_from_receipts(conn=None):
             conn.close()
 
 
+def names_match(left, right):
+    a = str(left or "").strip()
+    b = str(right or "").strip()
+    if not a or not b:
+        return False
+    return a == b or a in b or b in a
+
+
+def matched_qty(item, rows, name_key="name"):
+    total = 0.0
+    item_name = item.get("name_zh") or item.get("name")
+    item_line = item.get("line_key") or ""
+    for row in rows:
+        row_name = row.get(name_key) or row.get("name_zh") or row.get("item")
+        row_line = row.get("line_key") or ""
+        if row_line and item_line and row_line != item_line and item_line != "shared" and row_line != "shared":
+            continue
+        if names_match(item_name, row_name):
+            total += float(row.get("qty") or 0)
+    return total
+
+
+def inventory_usage_rows(first_date):
+    if not first_date:
+        return []
+    start = datetime.strptime(first_date, "%Y-%m-%d").date()
+    end = app_now().date()
+    rows = []
+    current = start
+    while current <= end:
+        key = current.isoformat()
+        day = load_menu().get(key) or canteen_extra.generated_day(key, current_meals())
+        prep = canteen_extra.prep_list(day, summary(key))
+        for item in prep.get("purchase") or []:
+            rows.append(
+                {
+                    "report_date": key,
+                    "name": item["name"],
+                    "qty": item["qty"],
+                    "unit": item.get("unit") or "",
+                    "line_key": item.get("line_key") or "",
+                }
+            )
+        current += timedelta(days=1)
+    return rows
+
+
 def extra_admin_get(path, params):
     if path == "/api/admin/vendor-costs":
         return list_vendor_costs(params.get("date", [today_key()])[0])
@@ -3706,7 +3753,18 @@ def extra_admin_get(path, params):
                     """
                 )
             ]
-        return {"items": items, "receipts": receipts}
+            waste_rows = [dict(row) for row in conn.execute("SELECT * FROM waste_log")]
+            first_date = conn.execute("SELECT MIN(report_date) FROM price_records").fetchone()[0]
+        usage_rows = inventory_usage_rows(first_date)
+        for item in items:
+            used = matched_qty(item, usage_rows)
+            wasted = matched_qty(item, waste_rows, name_key="item")
+            inbound = float(item.get("qty") or 0)
+            item["inbound_qty"] = inbound
+            item["used_qty"] = round(used, 3)
+            item["waste_qty"] = round(wasted, 3)
+            item["qty"] = round(inbound - used - wasted, 3)
+        return {"items": items, "receipts": receipts, "usage": usage_rows}
     if path == "/api/admin/waste":
         with extra_db() as conn:
             return [dict(row) for row in conn.execute("SELECT * FROM waste_log ORDER BY id DESC LIMIT 200")]
