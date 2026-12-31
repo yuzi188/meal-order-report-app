@@ -305,31 +305,16 @@ def prep_list(menu_day, summary):
 
 
 DEFAULT_VENDORS = [
-    {"key": "halal_meat", "name": "牛羊肉商", "line_key": "halal", "cost_group": "food"},
-    {"key": "halal_chicken", "name": "雞肉商", "line_key": "halal", "cost_group": "food"},
     {"key": "halal_vegetable", "name": "青菜商", "line_key": "halal", "cost_group": "food"},
-    {"key": "halal_frozen", "name": "冷凍商", "line_key": "halal", "cost_group": "food"},
-    {"key": "halal_rice", "name": "大米商", "line_key": "halal", "cost_group": "food"},
-    {"key": "halal_grocery", "name": "雜貨商", "line_key": "halal", "cost_group": "other"},
+    {"key": "halal_frozen", "name": "冷凍貨商", "line_key": "halal", "cost_group": "food"},
     {"key": "pork", "name": "豬肉商", "line_key": "taiwan", "cost_group": "food"},
     {"key": "taiwan_vegetable", "name": "青菜商", "line_key": "taiwan", "cost_group": "food"},
     {"key": "taiwan_frozen", "name": "冷凍商", "line_key": "taiwan", "cost_group": "food"},
-    {"key": "taiwan_rice", "name": "大米商", "line_key": "taiwan", "cost_group": "food"},
-    {"key": "taiwan_grocery", "name": "雜貨商", "line_key": "taiwan", "cost_group": "other"},
-    {"key": "gas", "name": "瓦斯商", "line_key": "shared", "cost_group": "other"},
-    {"key": "water", "name": "水商", "line_key": "shared", "cost_group": "other"},
 ]
+DAILY_COST_VENDOR_KEYS = {vendor["key"] for vendor in DEFAULT_VENDORS}
 
 
 def vendors_config(get_setting):
-    stored = get_setting("vendors")
-    if stored:
-        try:
-            vendors = json.loads(stored)
-            if isinstance(vendors, list) and vendors:
-                return vendors
-        except Exception:
-            pass
     return json.loads(json.dumps(DEFAULT_VENDORS))
 
 
@@ -437,23 +422,17 @@ def vendor_cost_totals(receipts, vendors):
         line = vendor.get("line_key") or receipt.get("line_key")
         group = vendor.get("cost_group") or "food"
         key = vendor.get("key") or receipt.get("vendor_key")
+        if key not in DAILY_COST_VENDOR_KEYS:
+            continue
         if key == "pork":
             totals["pork_cost"] += amount
-        elif key in {"taiwan_vegetable", "halal_vegetable"} and line == "taiwan":
+        elif key == "taiwan_vegetable":
             totals["vegetable_cost"] += amount
-        elif key in {"taiwan_frozen"}:
+        elif key == "taiwan_frozen":
             totals["frozen_cost"] += amount
-        elif "grocery" in key:
-            totals["grocery_cost"] += amount
-        elif "rice" in key:
-            totals["rice_cost"] += amount
-        elif key == "gas":
-            totals["gas_cost"] += amount
-        elif key == "water":
-            totals["water_cost"] += amount
-        if line == "halal" and group == "food":
+        if line == "halal":
             totals["halal_food"] += amount
-        if line == "taiwan" and group == "food":
+        if line == "taiwan":
             totals["taiwan_food"] += amount
     return {key: round(value, 2) for key, value in totals.items()}
 

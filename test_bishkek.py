@@ -87,14 +87,17 @@ class BishkekTests(unittest.TestCase):
         totals = app.canteen_extra.vendor_cost_totals(
             [
                 {"vendor_key": "pork", "line_key": "taiwan", "amount": 400},
-                {"vendor_key": "halal_meat", "line_key": "halal", "amount": 500},
+                {"vendor_key": "halal_vegetable", "line_key": "halal", "amount": 120},
+                {"vendor_key": "halal_frozen", "line_key": "halal", "amount": 80},
                 {"vendor_key": "taiwan_vegetable", "line_key": "taiwan", "amount": 80},
+                {"vendor_key": "halal_rice", "line_key": "halal", "amount": 999},
             ],
             app.canteen_extra.DEFAULT_VENDORS,
         )
         self.assertEqual(totals["pork_cost"], 400)
         self.assertEqual(totals["taiwan_food"], 480)
-        self.assertEqual(totals["halal_food"], 500)
+        self.assertEqual(totals["halal_food"], 200)
+        self.assertEqual([vendor["name"] for vendor in app.canteen_extra.DEFAULT_VENDORS], ["青菜商", "冷凍貨商", "豬肉商", "青菜商", "冷凍商"])
 
     def test_bot_parse(self):
         payload = app.parse_bot_3f_report("一廠\n午餐 清真 10 台灣 4")

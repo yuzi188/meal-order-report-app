@@ -255,7 +255,7 @@
     </section>
     <section class="panel tab-panel" data-panel="input">
       <h2>每日菜金輸入</h2>
-      <div class="hint">清真餐、台灣餐分開記帳。每間廠商都要附上收據，AI 會判斷金額並記錄品項價格。豬肉商只出現在台灣餐。</div>
+      <div class="hint">每日菜金只計算清真餐青菜商、冷凍貨商，以及台灣餐青菜商、冷凍商、豬肉商。每間廠商都要附上收據，AI 會判斷金額並記錄品項價格。</div>
       <div id="vendorCostForm">讀取廠商收據中...</div>
       <div class="expense-actions">
         <button id="saveExpense" type="button">重新整理今日菜金</button>
@@ -677,9 +677,9 @@
         const data = await extraApi("/api/admin/settings");
         document.getElementById("settingsPanel").innerHTML = (data.meals || []).map((m, i) =>
           `<div class="expense-grid"><div><label>名稱</label><input data-meal-label="${i}" value="${m.label}"></div><div><label>時間</label><input data-meal-time="${i}" value="${m.time}"></div></div>`
-        ).join("") + `<h3>廠商清單</h3><div class="hint">一行一間：餐線,代碼,名稱,food或other。餐線用 halal / taiwan / shared。</div>
-          <textarea id="vendorList">${(data.vendors || []).map(v => `${v.line_key},${v.key},${v.name},${v.cost_group || "food"}`).join("\n")}</textarea>
-          <button type="button" id="saveSettings">儲存設定</button>`;
+        ).join("") + `<h3>每日菜金廠商</h3>
+          <div>${(data.vendors || []).map(v => `${v.line_key === "halal" ? "清真餐" : "台灣餐"} ${v.name}`).join("、")}</div>
+          <button type="button" id="saveSettings">儲存四餐設定</button>`;
       }
     }
 
@@ -731,8 +731,7 @@
       const data = await extraApi(`/api/admin/vendor-costs?date=${encodeURIComponent(date)}`);
       const groups = [
         ["halal", "清真餐廠商"],
-        ["taiwan", "台灣餐廠商"],
-        ["shared", "共用廠商"]
+        ["taiwan", "台灣餐廠商"]
       ];
       document.getElementById("vendorCostForm").innerHTML = groups.map(([line, title]) => `
         <section class="panel">
@@ -1388,11 +1387,7 @@
           check_item: document.getElementById("safe_item").value, result: document.getElementById("safe_result").value, date: selectedDate()
         })}).then(() => loadExtraPanel("safety")),
         saveSettings: () => extraApi("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-          meals: [0, 1, 2, 3].map(i => ({ key: ["breakfast", "lunch", "dinner", "late_night"][i], label: document.querySelector(`[data-meal-label="${i}"]`).value, time: document.querySelector(`[data-meal-time="${i}"]`).value })),
-          vendors: document.getElementById("vendorList").value.split("\n").map(line => line.trim()).filter(Boolean).map(line => {
-            const [line_key, key, name, cost_group] = line.split(",").map(part => part.trim());
-            return { line_key, key, name, cost_group: cost_group || "food" };
-          })
+          meals: [0, 1, 2, 3].map(i => ({ key: ["breakfast", "lunch", "dinner", "late_night"][i], label: document.querySelector(`[data-meal-label="${i}"]`).value, time: document.querySelector(`[data-meal-time="${i}"]`).value }))
         })}).then(() => setStatus("設定已儲存", "good"))
       };
       if (actions[event.target.id]) actions[event.target.id]().catch(err => setStatus(err.message, "bad"));
