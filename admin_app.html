@@ -160,8 +160,7 @@
       <button class="tab" data-tab="prep">備料採購</button>
       <button class="tab" data-tab="inventory">庫存</button>
       <button class="tab" data-tab="waste">耗損</button>
-      <button class="tab" data-tab="safety">食安</button>
-      <button class="tab" data-tab="billing">請款</button>
+      <button class="tab" data-tab="cleaning">每週清潔</button>
       <button class="tab" data-tab="settings">設定</button>
     </section>
     <p class="status" id="status"></p>
@@ -395,8 +394,7 @@
     <section class="panel tab-panel" data-panel="prep"><h2>備料採購</h2><div id="prepPanel">讀取中...</div></section>
     <section class="panel tab-panel" data-panel="inventory"><h2>庫存</h2><div id="inventoryPanel">讀取中...</div></section>
     <section class="panel tab-panel" data-panel="waste"><h2>耗損</h2><div id="wastePanel">讀取中...</div></section>
-    <section class="panel tab-panel" data-panel="safety"><h2>食安</h2><div id="safetyPanel">讀取中...</div></section>
-    <section class="panel tab-panel" data-panel="billing"><h2>請款</h2><div id="billingPanel">讀取中...</div></section>
+    <section class="panel tab-panel" data-panel="cleaning"><h2>每週清潔</h2><div id="cleaningPanel">讀取中...</div></section>
     <section class="panel tab-panel" data-panel="settings"><h2>設定</h2><div id="settingsPanel">讀取中...</div></section>
   </main>
 
@@ -591,7 +589,7 @@
       document.querySelectorAll("[data-panel]").forEach(panel => {
         panel.classList.toggle("active", panel.dataset.panel === name);
       });
-      if (["hr", "attendance", "prep", "inventory", "waste", "safety", "billing", "settings"].includes(name)) {
+      if (["hr", "attendance", "prep", "inventory", "waste", "cleaning", "settings"].includes(name)) {
         loadExtraPanel(name).catch(err => setStatus(err.message, "bad"));
       }
     }
@@ -621,14 +619,44 @@
             <div><label>健康證</label><input id="hr_health" type="date"></div>
           </div>
           <button type="button" id="saveHr">儲存員工</button>
+          <p id="hrAccountHint">${data.new_account && data.new_account.password ? `新帳號 ${data.new_account.username} / 密碼 ${data.new_account.password}` : "儲存後會產生員工帳號密碼，員工只能登入 /staff。"}</p>
           <p>${(data.alerts || []).map(a => `${a.name} ${a.document} ${a.expiry}`).join("；") || "目前沒有到期提醒"}</p>
-          <table><thead><tr><th>姓名</th><th>國籍</th><th>職務</th><th>薪資USD</th><th>住房</th><th>合計</th></tr></thead>
-          <tbody>${(data.staff || []).map(s => `<tr><td>${s.name}</td><td>${s.nationality}</td><td>${s.role}</td><td>${s.salary_usd}</td><td>${s.housing_allowance_usd}</td><td>${s.total_usd}</td></tr>`).join("")}</tbody></table>`;
+          <table><thead><tr><th>姓名</th><th>國籍</th><th>職務</th><th>帳號</th><th>薪資USD</th><th>住房</th><th>合計</th><th></th></tr></thead>
+          <tbody>${(data.staff || []).map(s => `<tr><td>${s.name}</td><td>${s.nationality}</td><td>${s.role}</td><td>${s.username || "未產生"}</td><td>${s.salary_usd}</td><td>${s.housing_allowance_usd}</td><td>${s.total_usd}</td><td><button type="button" data-reset-staff="${s.id}">重設密碼</button></td></tr>`).join("")}</tbody></table>`;
       }
       if (name === "attendance") {
         const hr = await extraApi("/api/admin/hr");
         const data = await extraApi(`/api/admin/attendance?month=${date.slice(0, 7)}`);
+        const roster = await extraApi(`/api/admin/roster?start=${date}`);
+        const dayRoster = Object.fromEntries((roster.roster || []).filter(r => r.work_date === date).map(r => [r.staff_id, r]));
+        const qrUrl = roster.clock_url || "";
         document.getElementById("attendancePanel").innerHTML = `
+          <div class="hint">現場固定打卡 QR，印出來貼在廚房。員工登入後掃描才能打卡。</div>
+          <p><a href="${qrUrl}" target="_blank">${qrUrl}</a></p>
+          <p><img alt="打卡 QR" src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(qrUrl)}"></p>
+          <h3>${date} 排班</h3>
+          <table><thead><tr><th>姓名</th><th>狀態</th></tr></thead>
+          <tbody>${(hr.staff || []).map(s => {
+            const row = dayRoster[s.id];
+            const status = row && row.leave_type ? row.leave_type : "上班";
+            return `<tr><td>${s.name}</td><td>${status}</td></tr>`;
+          }).join("")}</tbody></table>
+          <div class="expense-grid">
+            <div><label>員工</label><select id="roster_staff">${(hr.staff || []).map(s => `<option value="${s.id}">${s.name}</option>`).join("")}</select></div>
+            <div><label>日期</label><input id="roster_date" type="date" value="${date}"></div>
+            <div><label>排班</label><select id="roster_leave"><option value="">上班</option><option value="休假">休假</option><option value="病假">病假</option><option value="事假">事假</option></select></div>
+          </div>
+          <button type="button" id="saveRoster">儲存排班</button>
+          <h3>休假申請</h3>
+          ${(roster.leaves || []).map(r => `<div>${r.name} ${r.start_date}~${r.end_date} ${r.leave_type} ${r.status}
+            ${r.status === "pending" ? `<button type="button" data-leave-review="${r.id}" data-status="approved">核准</button>
+            <button type="button" data-leave-review="${r.id}" data-status="rejected">駁回</button>` : ""}</div>`).join("") || "<p>目前沒有休假申請</p>"}
+          <h3>借支申請</h3>
+          ${(roster.advances || []).map(r => `<div>${r.name} USD ${r.amount_usd} ${r.reason || ""} ${r.status}
+            ${r.status === "pending" ? `<button type="button" data-advance-review="${r.id}" data-status="approved">核准</button>
+            <button type="button" data-advance-review="${r.id}" data-status="rejected">駁回</button>` : ""}
+            ${r.status === "approved" ? `<button type="button" data-advance-review="${r.id}" data-status="paid">已扣回</button>` : ""}</div>`).join("") || "<p>目前沒有借支申請</p>"}
+          <h3>補登出勤</h3>
           <div class="expense-grid">
             <div><label>員工</label><select id="att_staff">${(hr.staff || []).map(s => `<option value="${s.id}">${s.name}</option>`).join("")}</select></div>
             <div><label>日期</label><input id="att_date" type="date" value="${date}"></div>
@@ -637,7 +665,7 @@
             <div><label>請假</label><input id="att_leave" placeholder="空白表示出勤"></div>
           </div>
           <button type="button" id="saveAtt">儲存出勤</button>
-          <p>預設班別 10:00–22:00，休息 2 小時。</p>
+          <p>預設班別 10:00–22:00，休息 2 小時。員工自己打卡，後台可補登與看月工時。</p>
           <table><thead><tr><th>姓名</th><th>天數</th><th>工時</th></tr></thead>
           <tbody>${(data.monthly || []).map(r => `<tr><td>${r.name}</td><td>${r.days}</td><td>${r.hours}</td></tr>`).join("")}</tbody></table>`;
       }
@@ -650,7 +678,7 @@
         const data = await extraApi("/api/admin/inventory");
         const rows = data.items || data || [];
         document.getElementById("inventoryPanel").innerHTML = `
-          <div class="hint">青菜、冷凍、豬肉隔日用完，只保留收據紀錄。調味品另外統計剩餘量，員工在小程式「調味品盤點」填寫。</div>
+          <div class="hint">青菜、冷凍、豬肉隔日用完，只保留收據紀錄。調味品另外統計剩餘量，員工登入 /staff 後盤點。</div>
           <h3>調味品剩餘</h3>
           <table><thead><tr><th>中文品名</th><th>入庫</th><th>剩餘</th><th>狀態</th><th>盤點日</th></tr></thead>
           <tbody>${((data.seasoning && data.seasoning.items) || []).map(r => `<tr><td>${r.name}</td><td>${r.inbound_qty} ${r.unit || ""}</td><td>${r.remaining_qty ?? "未盤點"}</td><td>${r.status || ""}</td><td>${r.counted_on || ""}</td></tr>`).join("")}</tbody></table>
@@ -668,18 +696,18 @@
           <button type="button" id="saveWaste">記錄耗損</button>
           ${(rows || []).map(r => `<div>${r.report_date} ${r.item} ${r.qty}${r.unit} ${r.reason}</div>`).join("")}`;
       }
-      if (name === "safety") {
-        const rows = await extraApi("/api/admin/safety");
-        document.getElementById("safetyPanel").innerHTML = `
-          <div class="expense-grid"><div><label>檢查項目</label><input id="safe_item"></div><div><label>結果</label><input id="safe_result"></div></div>
-          <button type="button" id="saveSafe">記錄食安</button>
-          ${(rows || []).map(r => `<div>${r.report_date} ${r.check_item} ${r.result}</div>`).join("")}`;
-      }
-      if (name === "billing") {
-        const data = await extraApi(`/api/admin/billing?start=${date.slice(0, 8)}01&end=${date}`);
-        document.getElementById("billingPanel").innerHTML = `<table><thead><tr><th>單位</th><th>清真餐</th><th>台灣餐</th><th>合計索姆</th></tr></thead>
-          <tbody>${(data.rows || []).map(r => `<tr><td>${r.client}</td><td>${r.halal_amount}</td><td>${r.taiwan_amount}</td><td>${r.total_amount}</td></tr>`).join("")}</tbody></table>
-          <p>合計 ${data.total} 索姆</p>`;
+      if (name === "cleaning") {
+        const data = await extraApi("/api/admin/cleaning");
+        const logs = Object.fromEntries((data.logs || []).map(row => [row.area_id, row]));
+        document.getElementById("cleaningPanel").innerHTML = `
+          <p>本週起始 ${data.week_start}。員工在 /staff 打掃完拍照上傳。</p>
+          <div class="expense-grid"><div><label>新增區域</label><input id="clean_area" placeholder="例如 冰箱"></div></div>
+          <button type="button" id="saveCleanArea">新增清潔區域</button>
+          <table><thead><tr><th>區域</th><th>本週</th><th>照片</th></tr></thead>
+          <tbody>${(data.areas || []).map(area => {
+            const log = logs[area.id];
+            return `<tr><td>${area.name}</td><td>${log ? "已完成" : "未完成"}</td><td>${log ? `<a href="${log.photo_url}" target="_blank">看照片</a>` : ""}</td></tr>`;
+          }).join("")}</tbody></table>`;
       }
       if (name === "settings") {
         const data = await extraApi("/api/admin/settings");
@@ -1405,7 +1433,22 @@
           visa_expiry: document.getElementById("hr_visa").value,
           work_permit_expiry: document.getElementById("hr_permit").value,
           health_cert_expiry: document.getElementById("hr_health").value
-        })}).then(() => loadExtraPanel("hr")),
+        })}).then(data => {
+          loadExtraPanel("hr").then(() => {
+            if (data.new_account && data.new_account.password) {
+              const hint = document.getElementById("hrAccountHint");
+              if (hint) hint.textContent = `新帳號 ${data.new_account.username} / 密碼 ${data.new_account.password}，請交給員工登入 /staff`;
+            }
+          });
+        }),
+        saveRoster: () => extraApi("/api/admin/roster", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+          staff_id: Number(document.getElementById("roster_staff").value),
+          work_date: document.getElementById("roster_date").value,
+          leave_type: document.getElementById("roster_leave").value
+        })}).then(() => loadExtraPanel("attendance")),
+        saveCleanArea: () => extraApi("/api/admin/cleaning-area", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+          name: document.getElementById("clean_area").value
+        })}).then(() => loadExtraPanel("cleaning")),
         saveAtt: () => extraApi("/api/admin/attendance", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
           staff_id: Number(document.getElementById("att_staff").value),
           work_date: document.getElementById("att_date").value,
@@ -1419,14 +1462,31 @@
         saveWaste: () => extraApi("/api/admin/waste", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
           item: document.getElementById("waste_item").value, qty: Number(document.getElementById("waste_qty").value || 0), reason: document.getElementById("waste_reason").value, date: selectedDate()
         })}).then(() => loadExtraPanel("waste")),
-        saveSafe: () => extraApi("/api/admin/safety", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-          check_item: document.getElementById("safe_item").value, result: document.getElementById("safe_result").value, date: selectedDate()
-        })}).then(() => loadExtraPanel("safety")),
         saveSettings: () => extraApi("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
           meals: [0, 1, 2, 3].map(i => ({ key: ["breakfast", "lunch", "dinner", "late_night"][i], label: document.querySelector(`[data-meal-label="${i}"]`).value, time: document.querySelector(`[data-meal-time="${i}"]`).value }))
         })}).then(() => setStatus("設定已儲存", "good"))
       };
       if (actions[event.target.id]) actions[event.target.id]().catch(err => setStatus(err.message, "bad"));
+      const resetStaff = event.target.closest("[data-reset-staff]");
+      if (resetStaff) {
+        extraApi("/api/admin/staff-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ staff_id: Number(resetStaff.dataset.resetStaff) }) })
+          .then(data => {
+            loadExtraPanel("hr").then(() => {
+              const hint = document.getElementById("hrAccountHint");
+              if (hint && data.new_account) hint.textContent = `帳號 ${data.new_account.username} / 新密碼 ${data.new_account.password}`;
+            });
+          }).catch(err => setStatus(err.message, "bad"));
+      }
+      const leaveReview = event.target.closest("[data-leave-review]");
+      if (leaveReview) {
+        extraApi("/api/admin/leave-review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: Number(leaveReview.dataset.leaveReview), status: leaveReview.dataset.status }) })
+          .then(() => loadExtraPanel("attendance")).catch(err => setStatus(err.message, "bad"));
+      }
+      const advanceReview = event.target.closest("[data-advance-review]");
+      if (advanceReview) {
+        extraApi("/api/admin/advance-review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: Number(advanceReview.dataset.advanceReview), status: advanceReview.dataset.status }) })
+          .then(() => loadExtraPanel("attendance")).catch(err => setStatus(err.message, "bad"));
+      }
     });
     document.getElementById("saveMonthOverhead").addEventListener("click", () => saveMonthOverhead().catch(err => setStatus(err.message, "bad")));
     document.getElementById("saveMonthStaff").addEventListener("click", () => saveMonthStaff().catch(err => setStatus(err.message, "bad")));

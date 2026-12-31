@@ -95,10 +95,9 @@ DEPARTMENTS = ["一廠", "二廠", "宿舍", "辦公室"]
 HIDDEN_FIXED_UNITS = ["廚房員工"]
 FIXED_REPORT_UNITS = DEPARTMENTS + HIDDEN_FIXED_UNITS
 DELIVERY_LOCATIONS = [
-    "食堂",
-    "不吃牛",
-    "不吃豬",
-    "不吃海鮮",
+    "2F台灣餐",
+    "2F清真餐",
+    "宿舍便當",
 ]
 MEAL_KEYS = ["breakfast", "lunch", "dinner", "late_night"]
 RESTRICTION_TYPES = {
@@ -145,7 +144,15 @@ FIXED_REPORTS = []
 
 
 def allowed_delivery_locations(unit):
-    return ["食堂"]
+    return list(DELIVERY_LOCATIONS)
+
+
+def allowed_cuisines_for_location(location):
+    if location == "2F台灣餐":
+        return ["taiwan"]
+    if location == "2F清真餐":
+        return ["halal"]
+    return ["halal", "taiwan"]
 
 
 def unit_delivery_locations():
@@ -817,6 +824,11 @@ def init_db():
             """
         )
         canteen_extra.init_extra_tables(conn)
+        if not conn.execute("SELECT COUNT(*) FROM cleaning_areas").fetchone()[0]:
+            conn.executemany(
+                "INSERT INTO cleaning_areas (name, active) VALUES (?, 1)",
+                [("冰箱",), ("地板",), ("水溝",), ("爐台",), ("烤箱",), ("蒸籠",)],
+            )
         existing_cost_columns = {row[1] for row in conn.execute("PRAGMA table_info(daily_costs)").fetchall()}
         if "halal_cost" not in existing_cost_columns:
             conn.execute("ALTER TABLE daily_costs ADD COLUMN halal_cost REAL NOT NULL DEFAULT 0")
@@ -883,7 +895,7 @@ def empty_fixed_reports():
     reports = []
     for unit in FIXED_REPORT_UNITS:
         for cuisine in CUISINES:
-            reports.append({"unit": unit, "location": "食堂", "cuisine": cuisine, "counts": {}})
+            reports.append({"unit": unit, "location": "宿舍便當", "cuisine": cuisine, "counts": {}})
     return reports
 
 
@@ -914,7 +926,7 @@ def fixed_reports_config():
             value = int((rule.get("counts") or {}).get(meal) or 0)
             if value > 0:
                 counts[meal] = value
-        cleaned.append({"unit": unit, "location": "食堂", "cuisine": cuisine, "counts": counts})
+        cleaned.append({"unit": unit, "location": "宿舍便當", "cuisine": cuisine, "counts": counts})
     for rule in empty_fixed_reports():
         key = (rule["unit"], rule["cuisine"])
         if key not in seen:
@@ -1000,8 +1012,10 @@ def save_report(payload):
             raise ValueError("\u9910\u5225\u4e0d\u6b63\u78ba")
         if cuisine not in allowed_cuisines(unit):
             raise ValueError("\u9910\u7a2e\u4e0d\u6b63\u78ba")
-        if delivery_location not in allowed_delivery_locations(unit) and delivery_location not in RESTRICTION_TYPES:
+        if delivery_location not in allowed_delivery_locations(unit):
             raise ValueError("\u9001\u9910\u5730\u9ede\u4e0d\u6b63\u78ba")
+        if cuisine not in allowed_cuisines_for_location(delivery_location):
+            raise ValueError("這個地點不能選這種餐")
         if count < 0:
             raise ValueError("\u4eba\u6578\u4e0d\u80fd\u5c0f\u65bc 0")
         if not line_key:
@@ -1558,7 +1572,7 @@ def parse_bot_3f_report(text):
             entries.append({
                 "meal_key": meal_key,
                 "cuisine": "halal",
-                "delivery_location": "食堂",
+                "delivery_location": "宿舍便當",
                 "count": int(halal_match.group(2)),
                 "line_key": f"bot-{meal_key}-halal",
                 "note": "",
@@ -1567,7 +1581,7 @@ def parse_bot_3f_report(text):
             entries.append({
                 "meal_key": meal_key,
                 "cuisine": "taiwan",
-                "delivery_location": "食堂",
+                "delivery_location": "宿舍便當",
                 "count": int(taiwan_match.group(2)),
                 "line_key": f"bot-{meal_key}-taiwan",
                 "note": "",
@@ -2656,7 +2670,7 @@ def handle_telegram_update(update):
 
     if normalized in {"調味品盤點", "调味品盘点"} or text.startswith("/seasoning"):
         stock = seasoning_stock()
-        lines = ["調味品盤點", "請打開食堂小程式，點「調味品盤點」填剩餘量。", "不用記每次拿取，定期盤點即可。"]
+        lines = ["調味品盤點", "請登入員工頁 /staff 填剩餘量。", "不用記每次拿取，定期盤點即可。"]
         for item in stock.get("items") or []:
             remain = item.get("remaining_qty")
             lines.append(f"{item['name']}：剩餘 {remain if remain is not None else '未盤點'} {item.get('status') or ''}".strip())
@@ -3840,6 +3854,233 @@ def save_seasoning_count(payload):
     return seasoning_stock()
 
 
+STAFF_COOKIE = "canteen_staff_session"
+
+
+def hash_password(password):
+    return hashlib.sha256(f"canteen|{password}".encode("utf-8")).hexdigest()
+
+
+def staff_cookie_value(staff_id, username):
+    expires = int(time.time()) + ADMIN_SESSION_TTL_SECONDS
+    payload = f"{staff_id}:{username}:{expires}"
+    signature = hmac.new(ADMIN_SESSION_SECRET.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return base64.urlsafe_b64encode(f"{payload}:{signature}".encode("utf-8")).decode("ascii")
+
+
+def verify_staff_cookie(value):
+    if not value:
+        return None
+    try:
+        decoded = base64.urlsafe_b64decode(value.encode("ascii")).decode("utf-8")
+        staff_id, username, expires, signature = decoded.rsplit(":", 3)
+        if int(expires) < int(time.time()):
+            return None
+        payload = f"{staff_id}:{username}:{expires}"
+        expected = hmac.new(ADMIN_SESSION_SECRET.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(signature, expected):
+            return None
+        return {"staff_id": int(staff_id), "username": username}
+    except Exception:
+        return None
+
+
+def ensure_staff_account(staff_id, name):
+    with extra_db() as conn:
+        row = conn.execute("SELECT username FROM staff_accounts WHERE staff_id = ?", (staff_id,)).fetchone()
+        if row:
+            return {"username": row["username"], "password": ""}
+        username = f"staff{staff_id}"
+        password = f"{staff_id:02d}{int(time.time()) % 10000:04d}"
+        conn.execute(
+            "INSERT INTO staff_accounts (staff_id, username, password_hash, created_at) VALUES (?, ?, ?, ?)",
+            (staff_id, username, hash_password(password), datetime.now().isoformat(timespec="seconds")),
+        )
+    return {"username": username, "password": password}
+
+
+def clock_qr_token():
+    token = get_setting("clock_qr_token")
+    if token:
+        return token
+    token = hashlib.sha256(f"clock|{ADMIN_SESSION_SECRET}|bishkek".encode("utf-8")).hexdigest()[:16]
+    set_setting("clock_qr_token", token)
+    return token
+
+
+def week_start_key(report_date=None):
+    day = datetime.strptime(report_date or today_key(), "%Y-%m-%d").date()
+    return (day - timedelta(days=day.weekday())).isoformat()
+
+
+def staff_public_row(staff_id):
+    with extra_db() as conn:
+        staff = dict(conn.execute("SELECT id, name, role FROM staff WHERE id = ?", (staff_id,)).fetchone())
+        account = conn.execute("SELECT username FROM staff_accounts WHERE staff_id = ?", (staff_id,)).fetchone()
+    staff["username"] = account["username"] if account else ""
+    return staff
+
+
+def reset_staff_password(staff_id):
+    with extra_db() as conn:
+        staff = conn.execute("SELECT id, name FROM staff WHERE id = ?", (staff_id,)).fetchone()
+        if not staff:
+            raise ValueError("找不到員工")
+        account = conn.execute("SELECT username FROM staff_accounts WHERE staff_id = ?", (staff_id,)).fetchone()
+        username = account["username"] if account else f"staff{staff_id}"
+        password = f"{staff_id:02d}{int(time.time()) % 10000:04d}"
+        conn.execute(
+            """
+            INSERT INTO staff_accounts (staff_id, username, password_hash, created_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(staff_id) DO UPDATE SET password_hash = excluded.password_hash
+            """,
+            (staff_id, username, hash_password(password), datetime.now().isoformat(timespec="seconds")),
+        )
+    return {"username": username, "password": password, "staff_id": staff_id}
+
+
+def login_staff(username, password):
+    with extra_db() as conn:
+        row = conn.execute(
+            """
+            SELECT staff_accounts.staff_id, staff_accounts.username, staff_accounts.password_hash, staff.active
+            FROM staff_accounts
+            JOIN staff ON staff.id = staff_accounts.staff_id
+            WHERE staff_accounts.username = ?
+            """,
+            (username,),
+        ).fetchone()
+    if not row or not row["active"] or not hmac.compare_digest(row["password_hash"], hash_password(password)):
+        raise ValueError("帳號或密碼錯誤")
+    return {"staff_id": row["staff_id"], "username": row["username"]}
+
+
+def staff_home(staff_id):
+    today = today_key()
+    week = week_start_key(today)
+    with extra_db() as conn:
+        attendance = conn.execute(
+            "SELECT * FROM attendance WHERE staff_id = ? AND work_date = ?",
+            (staff_id, today),
+        ).fetchone()
+        roster = conn.execute(
+            "SELECT * FROM roster WHERE staff_id = ? AND work_date = ?",
+            (staff_id, today),
+        ).fetchone()
+        leaves = [dict(row) for row in conn.execute("SELECT * FROM leave_requests WHERE staff_id = ? ORDER BY id DESC LIMIT 20", (staff_id,))]
+        advances = [dict(row) for row in conn.execute("SELECT * FROM advance_requests WHERE staff_id = ? ORDER BY id DESC LIMIT 20", (staff_id,))]
+        areas = [dict(row) for row in conn.execute("SELECT * FROM cleaning_areas WHERE active = 1 ORDER BY id")]
+        logs = [dict(row) for row in conn.execute("SELECT * FROM cleaning_logs WHERE week_start = ?", (week,))]
+    return {
+        "staff": staff_public_row(staff_id),
+        "today": today,
+        "week_start": week,
+        "attendance": dict(attendance) if attendance else None,
+        "roster": dict(roster) if roster else None,
+        "seasoning": seasoning_stock(),
+        "leaves": leaves,
+        "advances": advances,
+        "areas": areas,
+        "cleaning_logs": logs,
+        "clock_token_required": True,
+    }
+
+
+def staff_clock(staff_id, qr_token, action):
+    if str(qr_token or "") != clock_qr_token():
+        raise ValueError("請掃描現場固定打卡 QR")
+    today = today_key()
+    now_time = app_now().strftime("%H:%M")
+    with extra_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM attendance WHERE staff_id = ? AND work_date = ?",
+            (staff_id, today),
+        ).fetchone()
+        clock_in = row["clock_in"] if row else ""
+        clock_out = row["clock_out"] if row else ""
+        leave_type = row["leave_type"] if row else ""
+        if action == "out" or (clock_in and not clock_out and action != "in"):
+            if not clock_in:
+                raise ValueError("還沒打上班卡")
+            clock_out = now_time
+        else:
+            if clock_in:
+                raise ValueError("今天已經打過上班卡")
+            clock_in = now_time
+        conn.execute(
+            """
+            INSERT INTO attendance (staff_id, work_date, clock_in, clock_out, leave_type, note)
+            VALUES (?, ?, ?, ?, ?, '')
+            ON CONFLICT(staff_id, work_date) DO UPDATE SET
+                clock_in = excluded.clock_in,
+                clock_out = excluded.clock_out
+            """,
+            (staff_id, today, clock_in, clock_out, leave_type),
+        )
+    return staff_home(staff_id)
+
+
+def save_leave_request(staff_id, payload):
+    start_date = str(payload.get("start_date") or "").strip()
+    end_date = str(payload.get("end_date") or start_date).strip()
+    if not start_date:
+        raise ValueError("請選擇休假日期")
+    with extra_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO leave_requests (staff_id, start_date, end_date, leave_type, reason, status, created_at)
+            VALUES (?, ?, ?, ?, ?, 'pending', ?)
+            """,
+            (
+                staff_id,
+                start_date,
+                end_date,
+                str(payload.get("leave_type") or "休假"),
+                str(payload.get("reason") or ""),
+                datetime.now().isoformat(timespec="seconds"),
+            ),
+        )
+    return staff_home(staff_id)
+
+
+def save_advance_request(staff_id, payload):
+    amount = float(payload.get("amount_usd") or 0)
+    if amount <= 0:
+        raise ValueError("請填寫借支金額")
+    with extra_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO advance_requests (staff_id, amount_usd, reason, status, created_at)
+            VALUES (?, ?, ?, 'pending', ?)
+            """,
+            (staff_id, amount, str(payload.get("reason") or ""), datetime.now().isoformat(timespec="seconds")),
+        )
+    return staff_home(staff_id)
+
+
+def save_cleaning_log(staff_id, area_id, photo_bytes, content_type, note=""):
+    week = week_start_key()
+    path = canteen_extra.save_upload(DATA_DIR / "uploads", photo_bytes, content_type, "clean")
+    with extra_db() as conn:
+        area = conn.execute("SELECT id FROM cleaning_areas WHERE id = ? AND active = 1", (area_id,)).fetchone()
+        if not area:
+            raise ValueError("清潔區域不正確")
+        conn.execute(
+            """
+            INSERT INTO cleaning_logs (week_start, area_id, staff_id, photo_path, note, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(week_start, area_id) DO UPDATE SET
+                staff_id = excluded.staff_id,
+                photo_path = excluded.photo_path,
+                note = excluded.note,
+                created_at = excluded.created_at
+            """,
+            (week, area_id, staff_id, path, note, datetime.now().isoformat(timespec="seconds")),
+        )
+    return staff_home(staff_id)
+
+
 def extra_admin_get(path, params):
     if path == "/api/admin/vendor-costs":
         return list_vendor_costs(params.get("date", [today_key()])[0])
@@ -3851,8 +4092,10 @@ def extra_admin_get(path, params):
             staff = [dict(row) for row in conn.execute("SELECT * FROM staff ORDER BY id")]
         today = today_key()
         rows = []
+        with extra_db() as conn:
+            accounts = {row["staff_id"]: row["username"] for row in conn.execute("SELECT staff_id, username FROM staff_accounts")}
         for row in staff:
-            rows.append({**row, **canteen_extra.staff_pay(row, today), "company_housing": bool(row["company_housing"])})
+            rows.append({**row, **canteen_extra.staff_pay(row, today), "company_housing": bool(row["company_housing"]), "username": accounts.get(row["id"], "")})
         return {"staff": rows, "alerts": canteen_extra.expiry_alerts(staff, today)}
     if path == "/api/admin/attendance":
         month = params.get("month", [today_key()[:7]])[0]
@@ -3893,19 +4136,26 @@ def extra_admin_get(path, params):
     if path == "/api/admin/safety":
         with extra_db() as conn:
             return [dict(row) for row in conn.execute("SELECT * FROM food_safety_log ORDER BY id DESC LIMIT 200")]
-    if path == "/api/admin/billing":
-        start = params.get("start", [today_key()[:8] + "01"])[0]
-        end = params.get("end", [today_key()])[0]
-        current = datetime.strptime(start, "%Y-%m-%d").date()
-        last = datetime.strptime(end, "%Y-%m-%d").date()
-        summaries = []
-        while current <= last:
-            summaries.append(summary(current.isoformat()))
-            current += timedelta(days=1)
-        rows = canteen_extra.billing_rows(DEPARTMENTS, summaries, LINE_MEAL_PRICES)
-        return {"start": start, "end": end, "currency": "KGS", "rows": rows, "total": round(sum(row["total_amount"] for row in rows), 2)}
     if path == "/api/admin/settings":
         return {"meals": current_meals(), "prices": LINE_MEAL_PRICES, "units": DEPARTMENTS, "vendors": current_vendors()}
+    if path == "/api/admin/roster":
+        start = params.get("start", [today_key()])[0]
+        with extra_db() as conn:
+            staff = [dict(row) for row in conn.execute("SELECT id, name FROM staff WHERE active = 1")]
+            roster = [dict(row) for row in conn.execute("SELECT * FROM roster WHERE work_date >= ? ORDER BY work_date, staff_id", (start,))]
+            names = {row["id"]: row["name"] for row in staff}
+            leaves = [{**dict(row), "name": names.get(row["staff_id"], "")} for row in conn.execute("SELECT * FROM leave_requests ORDER BY id DESC LIMIT 100")]
+            advances = [{**dict(row), "name": names.get(row["staff_id"], "")} for row in conn.execute("SELECT * FROM advance_requests ORDER BY id DESC LIMIT 100")]
+        return {"staff": staff, "roster": roster, "leaves": leaves, "advances": advances, "clock_url": f"{APP_URL}/staff?qr={clock_qr_token()}"}
+    if path == "/api/admin/cleaning":
+        week = params.get("week", [week_start_key()])[0]
+        with extra_db() as conn:
+            areas = [dict(row) for row in conn.execute("SELECT * FROM cleaning_areas WHERE active = 1 ORDER BY id")]
+            logs = [
+                {**dict(row), "photo_url": f"/api/admin/cleaning-photo?id={row['id']}"}
+                for row in conn.execute("SELECT * FROM cleaning_logs WHERE week_start = ?", (week,))
+            ]
+        return {"week_start": week, "areas": areas, "logs": logs}
     return None
 
 
@@ -3938,7 +4188,11 @@ def extra_admin_post(path, payload):
                 "INSERT OR REPLACE INTO shifts (staff_id, start_time, end_time, break_hours) VALUES (?, '10:00', '22:00', 2)",
                 (cur.lastrowid,),
             )
-        return extra_admin_get("/api/admin/hr", {})
+            staff_id = cur.lastrowid
+        account = ensure_staff_account(staff_id, name)
+        result = extra_admin_get("/api/admin/hr", {})
+        result["new_account"] = account
+        return result
     if path == "/api/admin/attendance":
         with extra_db() as conn:
             conn.execute(
@@ -3998,6 +4252,98 @@ def extra_admin_post(path, payload):
                 raise ValueError("廠商清單不正確")
             set_setting("vendors", json.dumps(vendors, ensure_ascii=False))
         return extra_admin_get("/api/admin/settings", {})
+    if path == "/api/admin/staff-password":
+        staff_id = int(payload.get("staff_id") or 0)
+        if not staff_id:
+            raise ValueError("請選擇員工")
+        account = reset_staff_password(staff_id)
+        result = extra_admin_get("/api/admin/hr", {})
+        result["new_account"] = account
+        return result
+    if path == "/api/admin/roster":
+        staff_id = int(payload.get("staff_id") or 0)
+        work_date = str(payload.get("work_date") or today_key())
+        leave_type = str(payload.get("leave_type") or "").strip()
+        with extra_db() as conn:
+            conn.execute(
+                """
+                INSERT INTO roster (staff_id, work_date, shift_start, shift_end, leave_type, note)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(staff_id, work_date) DO UPDATE SET
+                    shift_start = excluded.shift_start,
+                    shift_end = excluded.shift_end,
+                    leave_type = excluded.leave_type,
+                    note = excluded.note
+                """,
+                (
+                    staff_id,
+                    work_date,
+                    str(payload.get("shift_start") or "10:00"),
+                    str(payload.get("shift_end") or "22:00"),
+                    leave_type,
+                    str(payload.get("note") or ""),
+                ),
+            )
+            if leave_type:
+                conn.execute(
+                    """
+                    INSERT INTO attendance (staff_id, work_date, clock_in, clock_out, leave_type, note)
+                    VALUES (?, ?, '', '', ?, ?)
+                    ON CONFLICT(staff_id, work_date) DO UPDATE SET leave_type = excluded.leave_type, note = excluded.note
+                    """,
+                    (staff_id, work_date, leave_type, str(payload.get("note") or "")),
+                )
+        return extra_admin_get("/api/admin/roster", {"start": [work_date]})
+    if path == "/api/admin/leave-review":
+        request_id = int(payload.get("id") or 0)
+        status = str(payload.get("status") or "")
+        if status not in {"approved", "rejected"}:
+            raise ValueError("審核狀態不正確")
+        with extra_db() as conn:
+            row = conn.execute("SELECT * FROM leave_requests WHERE id = ?", (request_id,)).fetchone()
+            if not row:
+                raise ValueError("找不到休假申請")
+            conn.execute("UPDATE leave_requests SET status = ? WHERE id = ?", (status, request_id))
+            if status == "approved":
+                current = datetime.strptime(row["start_date"], "%Y-%m-%d").date()
+                last = datetime.strptime(row["end_date"], "%Y-%m-%d").date()
+                while current <= last:
+                    work_date = current.isoformat()
+                    conn.execute(
+                        """
+                        INSERT INTO roster (staff_id, work_date, shift_start, shift_end, leave_type, note)
+                        VALUES (?, ?, '10:00', '22:00', ?, ?)
+                        ON CONFLICT(staff_id, work_date) DO UPDATE SET leave_type = excluded.leave_type, note = excluded.note
+                        """,
+                        (row["staff_id"], work_date, row["leave_type"], row["reason"]),
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO attendance (staff_id, work_date, clock_in, clock_out, leave_type, note)
+                        VALUES (?, ?, '', '', ?, ?)
+                        ON CONFLICT(staff_id, work_date) DO UPDATE SET leave_type = excluded.leave_type, note = excluded.note
+                        """,
+                        (row["staff_id"], work_date, row["leave_type"], row["reason"]),
+                    )
+                    current += timedelta(days=1)
+        return extra_admin_get("/api/admin/roster", {"start": [today_key()]})
+    if path == "/api/admin/advance-review":
+        request_id = int(payload.get("id") or 0)
+        status = str(payload.get("status") or "")
+        if status not in {"approved", "rejected", "paid"}:
+            raise ValueError("審核狀態不正確")
+        with extra_db() as conn:
+            conn.execute("UPDATE advance_requests SET status = ? WHERE id = ?", (status, request_id))
+        return extra_admin_get("/api/admin/roster", {"start": [today_key()]})
+    if path == "/api/admin/cleaning-area":
+        name = str(payload.get("name") or "").strip()
+        if not name:
+            raise ValueError("請填寫清潔區域")
+        with extra_db() as conn:
+            conn.execute("INSERT OR IGNORE INTO cleaning_areas (name, active) VALUES (?, 1)", (name,))
+            if payload.get("id") and payload.get("active") == 0:
+                conn.execute("UPDATE cleaning_areas SET active = 0 WHERE id = ?", (int(payload.get("id")),))
+        return extra_admin_get("/api/admin/cleaning", {"week": [week_start_key()]})
     return None
 
 
@@ -4049,6 +4395,43 @@ class Handler(BaseHTTPRequestHandler):
             return True
         self.send_json({"error": "需要登入後台"}, 401)
         return False
+
+    def staff_cookie(self):
+        cookies = self.headers.get("Cookie", "")
+        for part in cookies.split(";"):
+            key, _, value = part.strip().partition("=")
+            if key == STAFF_COOKIE:
+                return value
+        return ""
+
+    def current_staff(self):
+        return verify_staff_cookie(self.staff_cookie())
+
+    def require_staff(self):
+        staff = self.current_staff()
+        if staff:
+            return staff
+        self.send_json({"error": "請先登入員工頁"}, 401)
+        return None
+
+    def send_staff_session(self, staff_id, username):
+        cookie = staff_cookie_value(staff_id, username)
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Set-Cookie", f"{STAFF_COOKIE}={cookie}; Path=/; HttpOnly; SameSite=Lax; Max-Age={ADMIN_SESSION_TTL_SECONDS}")
+        body = json.dumps({"ok": True, "username": username}, ensure_ascii=False).encode("utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def clear_staff_session(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Set-Cookie", f"{STAFF_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+        body = json.dumps({"ok": True}, ensure_ascii=False).encode("utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def send_admin_session(self, username):
         cookie = session_cookie_value(username)
@@ -4137,6 +4520,31 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_file(BASE_DIR / "admin_login.html", "text/html; charset=utf-8")
                 return
             self.send_file(BASE_DIR / "admin_app.html", "text/html; charset=utf-8")
+            return
+        if parsed.path == "/staff":
+            self.send_file(BASE_DIR / "staff.html", "text/html; charset=utf-8")
+            return
+        if parsed.path == "/api/staff/session":
+            staff = self.current_staff()
+            self.send_json({"authenticated": bool(staff), "staff": staff_public_row(staff["staff_id"]) if staff else None})
+            return
+        if parsed.path == "/api/staff/home":
+            staff = self.require_staff()
+            if not staff:
+                return
+            self.send_json(staff_home(staff["staff_id"]))
+            return
+        if parsed.path == "/api/admin/cleaning-photo":
+            if not self.require_admin():
+                return
+            log_id = int(params.get("id", ["0"])[0] or 0)
+            with extra_db() as conn:
+                row = conn.execute("SELECT photo_path FROM cleaning_logs WHERE id = ?", (log_id,)).fetchone()
+            photo = Path(row["photo_path"]) if row and row["photo_path"] else None
+            if not photo or not photo.exists():
+                self.send_json({"error": "沒有清潔照片"}, 404)
+                return
+            self.send_file(photo, dish_image_content_type(photo))
             return
         if parsed.path == "/api/admin/session":
             self.send_json({"authenticated": self.is_admin()})
@@ -4301,6 +4709,84 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/admin/logout":
             self.clear_admin_session()
             return
+        if parsed.path == "/api/staff/login":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                account = login_staff(str(payload.get("username") or ""), str(payload.get("password") or ""))
+                self.send_staff_session(account["staff_id"], account["username"])
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, 401)
+            return
+        if parsed.path == "/api/staff/logout":
+            self.clear_staff_session()
+            return
+        if parsed.path == "/api/staff/clock":
+            staff = self.require_staff()
+            if not staff:
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+                self.send_json(staff_clock(staff["staff_id"], payload.get("qr"), payload.get("action") or "in"))
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, 400)
+            return
+        if parsed.path == "/api/staff/leave":
+            staff = self.require_staff()
+            if not staff:
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+                self.send_json(save_leave_request(staff["staff_id"], payload))
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, 400)
+            return
+        if parsed.path == "/api/staff/advance":
+            staff = self.require_staff()
+            if not staff:
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+                self.send_json(save_advance_request(staff["staff_id"], payload))
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, 400)
+            return
+        if parsed.path == "/api/staff/seasoning-count":
+            staff = self.require_staff()
+            if not staff:
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+                save_seasoning_count(payload)
+                self.send_json(staff_home(staff["staff_id"]))
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, 400)
+            return
+        if parsed.path == "/api/staff/cleaning":
+            staff = self.require_staff()
+            if not staff:
+                return
+            try:
+                fields, files = parse_multipart(self)
+                photo = files.get("photo") or files.get("file")
+                if not photo:
+                    raise ValueError("打掃完請拍照上傳")
+                self.send_json(
+                    save_cleaning_log(
+                        staff["staff_id"],
+                        int(fields.get("area_id") or 0),
+                        photo["content"],
+                        photo["content_type"],
+                        fields.get("note") or "",
+                    )
+                )
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, 400)
+            return
         if parsed.path == "/api/admin/telegram-webhook":
             if not self.require_admin():
                 return
@@ -4364,6 +4850,11 @@ class Handler(BaseHTTPRequestHandler):
             "/api/admin/safety",
             "/api/admin/settings",
             "/api/admin/vendor-amount",
+            "/api/admin/staff-password",
+            "/api/admin/roster",
+            "/api/admin/leave-review",
+            "/api/admin/advance-review",
+            "/api/admin/cleaning-area",
         }
         if parsed.path in extra_paths:
             if not self.require_admin():
@@ -4442,6 +4933,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"error": str(exc)}, 400)
             return
         if parsed.path == "/api/seasoning-count":
+            staff = self.require_staff()
+            if not staff:
+                return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 payload = json.loads(self.rfile.read(length).decode("utf-8"))

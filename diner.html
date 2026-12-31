@@ -90,7 +90,7 @@
             meal_key: input.dataset.meal,
             cuisine: input.dataset.line,
             count: Number(input.value || 0),
-            delivery_location: "食堂",
+            delivery_location: "宿舍便當",
             line_key: `${input.dataset.meal}-${input.dataset.line}`
           })).filter(entry => entry.count > 0);
           try {
