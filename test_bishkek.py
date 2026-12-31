@@ -124,6 +124,32 @@ class BishkekTests(unittest.TestCase):
         self.assertEqual(pork["amount"], 455.5)
         self.assertEqual(result["totals"]["pork_cost"], 455.5)
 
+    def test_inventory_follows_receipt_items(self):
+        app.init_db()
+        with app.extra_db() as conn:
+            conn.execute("DELETE FROM price_records")
+            conn.execute(
+                """
+                INSERT INTO price_records (
+                    report_date, line_key, vendor_key, vendor_name, item_name, original_name, name_zh, qty, unit, unit_price, amount, created_at
+                ) VALUES (?, 'halal', 'halal_vegetable', '青菜商', '馬鈴薯', 'картофель', '馬鈴薯', 10, 'kg', 20, 200, 'now')
+                """,
+                (app.today_key(),),
+            )
+            conn.execute(
+                """
+                INSERT INTO price_records (
+                    report_date, line_key, vendor_key, vendor_name, item_name, original_name, name_zh, qty, unit, unit_price, amount, created_at
+                ) VALUES (?, 'halal', 'halal_vegetable', '青菜商', '馬鈴薯', 'картофель', '馬鈴薯', 5, 'kg', 22, 110, 'now')
+                """,
+                (app.today_key(),),
+            )
+        data = app.extra_admin_get("/api/admin/inventory", {})
+        potato = next(item for item in data["items"] if item["name_zh"] == "馬鈴薯")
+        self.assertEqual(potato["qty"], 15)
+        self.assertEqual(potato["last_price"], 22)
+        self.assertEqual(potato["source"], "receipt")
+
     def test_bot_parse(self):
         payload = app.parse_bot_3f_report("一廠\n午餐 清真 10 台灣 4")
         self.assertEqual(payload["unit"], "一廠")

@@ -827,6 +827,15 @@ def init_db():
             conn.execute("ALTER TABLE price_records ADD COLUMN original_name TEXT NOT NULL DEFAULT ''")
         if "name_zh" not in price_columns:
             conn.execute("ALTER TABLE price_records ADD COLUMN name_zh TEXT NOT NULL DEFAULT ''")
+        inventory_columns = {row[1] for row in conn.execute("PRAGMA table_info(inventory)").fetchall()}
+        if "name_zh" not in inventory_columns:
+            conn.execute("ALTER TABLE inventory ADD COLUMN name_zh TEXT NOT NULL DEFAULT ''")
+        if "original_name" not in inventory_columns:
+            conn.execute("ALTER TABLE inventory ADD COLUMN original_name TEXT NOT NULL DEFAULT ''")
+        if "last_price" not in inventory_columns:
+            conn.execute("ALTER TABLE inventory ADD COLUMN last_price REAL NOT NULL DEFAULT 0")
+        if "source" not in inventory_columns:
+            conn.execute("ALTER TABLE inventory ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'")
 
 
 def get_setting(key):
@@ -3582,10 +3591,74 @@ def save_vendor_receipt(report_date, line_key, vendor_key, file_bytes, content_t
                     now,
                 ),
             )
+        rebuild_inventory_from_receipts(conn)
     result = apply_vendor_totals(report_date)
     result["parsed"] = parsed
     result["saved_amount"] = amount
     return result
+
+
+def rebuild_inventory_from_receipts(conn=None):
+    own_conn = conn is None
+    if own_conn:
+        init_db()
+        conn = extra_db()
+    try:
+        rows = conn.execute(
+            """
+            SELECT line_key, name_zh, item_name, original_name, unit, qty, unit_price, report_date
+            FROM price_records
+            ORDER BY report_date, id
+            """
+        ).fetchall()
+        grouped = {}
+        for row in rows:
+            name_zh = str(row["name_zh"] or row["item_name"] or "").strip()
+            if not name_zh:
+                continue
+            unit = str(row["unit"] or "")
+            key = (row["line_key"], name_zh, unit)
+            current = grouped.setdefault(
+                key,
+                {
+                    "name": name_zh,
+                    "name_zh": name_zh,
+                    "original_name": str(row["original_name"] or ""),
+                    "qty": 0.0,
+                    "unit": unit,
+                    "line_key": row["line_key"],
+                    "last_price": 0.0,
+                },
+            )
+            current["qty"] += float(row["qty"] or 0)
+            if row["unit_price"]:
+                current["last_price"] = float(row["unit_price"] or 0)
+            if row["original_name"]:
+                current["original_name"] = row["original_name"]
+        now = datetime.now().isoformat(timespec="seconds")
+        conn.execute("DELETE FROM inventory WHERE source = 'receipt'")
+        for item in grouped.values():
+            conn.execute(
+                """
+                INSERT INTO inventory (name, name_zh, original_name, qty, unit, line_key, last_price, source, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'receipt', ?)
+                """,
+                (
+                    item["name"],
+                    item["name_zh"],
+                    item["original_name"],
+                    round(item["qty"], 3),
+                    item["unit"],
+                    item["line_key"],
+                    item["last_price"],
+                    now,
+                ),
+            )
+        if own_conn:
+            conn.commit()
+    finally:
+        if own_conn:
+            conn.close()
 
 
 def extra_admin_get(path, params):
@@ -3619,8 +3692,21 @@ def extra_admin_get(path, params):
         day = load_menu().get(date) or canteen_extra.generated_day(date, current_meals())
         return {"date": date, **canteen_extra.prep_list(day, summary(date))}
     if path == "/api/admin/inventory":
+        rebuild_inventory_from_receipts()
         with extra_db() as conn:
-            return [dict(row) for row in conn.execute("SELECT * FROM inventory ORDER BY name")]
+            items = [dict(row) for row in conn.execute("SELECT * FROM inventory ORDER BY line_key, name_zh, name")]
+            receipts = [
+                dict(row)
+                for row in conn.execute(
+                    """
+                    SELECT report_date, line_key, vendor_name, name_zh, item_name, original_name, qty, unit, unit_price, amount
+                    FROM price_records
+                    ORDER BY report_date DESC, id DESC
+                    LIMIT 300
+                    """
+                )
+            ]
+        return {"items": items, "receipts": receipts}
     if path == "/api/admin/waste":
         with extra_db() as conn:
             return [dict(row) for row in conn.execute("SELECT * FROM waste_log ORDER BY id DESC LIMIT 200")]

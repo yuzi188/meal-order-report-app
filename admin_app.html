@@ -647,11 +647,15 @@
           <tbody>${(data.purchase || []).map(i => `<tr><td>${i.name}</td><td>${i.line_key === "halal" ? "清真餐" : "台灣餐"}</td><td>${i.qty} ${i.unit}</td></tr>`).join("")}</tbody></table>`;
       }
       if (name === "inventory") {
-        const rows = await extraApi("/api/admin/inventory");
+        const data = await extraApi("/api/admin/inventory");
+        const rows = data.items || data || [];
         document.getElementById("inventoryPanel").innerHTML = `
-          <div class="expense-grid"><div><label>品名</label><input id="inv_name"></div><div><label>數量</label><input id="inv_qty" type="number"></div></div>
-          <button type="button" id="saveInv">新增庫存</button>
-          <table><tbody>${rows.map(r => `<tr><td>${r.name}</td><td>${r.qty} ${r.unit}</td></tr>`).join("")}</tbody></table>`;
+          <div class="hint">庫存依每日輸入拍下的收據自動入庫，品名以中文顯示。</div>
+          <table><thead><tr><th>餐線</th><th>中文品名</th><th>收據原文</th><th>數量</th><th>最近單價</th></tr></thead>
+          <tbody>${rows.map(r => `<tr><td>${r.line_key === "halal" ? "清真餐" : r.line_key === "taiwan" ? "台灣餐" : "其他"}</td><td>${r.name_zh || r.name}</td><td>${r.original_name || ""}</td><td>${r.qty} ${r.unit || ""}</td><td>${r.last_price || 0}</td></tr>`).join("")}</tbody></table>
+          <h3>收據入庫紀錄</h3>
+          <table><thead><tr><th>日期</th><th>廠商</th><th>中文品名</th><th>數量</th><th>單價</th><th>金額</th></tr></thead>
+          <tbody>${(data.receipts || []).map(r => `<tr><td>${r.report_date}</td><td>${r.vendor_name}</td><td>${r.name_zh || r.item_name}</td><td>${r.qty} ${r.unit || ""}</td><td>${r.unit_price}</td><td>${r.amount}</td></tr>`).join("")}</tbody></table>`;
       }
       if (name === "waste") {
         const rows = await extraApi("/api/admin/waste");
