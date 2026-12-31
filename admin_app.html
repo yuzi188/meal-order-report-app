@@ -740,12 +740,17 @@
             <div class="expense-grid" style="margin-bottom:10px">
               <div>
                 <label>${vendor.name}</label>
-                <div>${vendor.has_receipt ? `AI 金額 ${vendor.amount} 索姆` : "尚未附收據"}</div>
+                <div>${vendor.has_receipt ? `目前總金額 ${vendor.amount} 索姆` : "尚未附收據"}</div>
                 ${vendor.receipt_url ? `<a href="${vendor.receipt_url}" target="_blank">查看收據</a>` : ""}
               </div>
               <div>
                 <label>收據照片</label>
                 <input type="file" accept="image/*" data-vendor-receipt="${vendor.key}" data-line="${vendor.line_key}">
+              </div>
+              <div>
+                <label>總金額（AI 判錯可改）</label>
+                <input type="number" min="0" step="0.01" data-vendor-amount="${vendor.key}" data-line="${vendor.line_key}" value="${vendor.has_receipt ? vendor.amount : ""}" ${vendor.has_receipt ? "" : "disabled"}>
+                <button type="button" data-save-vendor-amount="${vendor.key}" data-line="${vendor.line_key}" ${vendor.has_receipt ? "" : "disabled"}>修改總金額</button>
               </div>
             </div>
             ${(vendor.items || []).length ? `<div class="hint">${vendor.items.map(item => `${item.name} ${item.unit_price || item.amount}`).join("、")}</div>` : ""}
@@ -1336,6 +1341,27 @@
     });
     document.getElementById("reload").addEventListener("click", () => load().catch(err => setStatus(err.message, "bad")));
     document.getElementById("saveExpense").addEventListener("click", () => saveExpense().catch(err => setStatus(err.message, "bad")));
+    document.getElementById("vendorCostForm").addEventListener("click", async event => {
+      const button = event.target.closest("[data-save-vendor-amount]");
+      if (!button) return;
+      const input = document.querySelector(`[data-vendor-amount="${button.dataset.saveVendorAmount}"][data-line="${button.dataset.line}"]`);
+      try {
+        const data = await extraApi("/api/admin/vendor-amount", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            date: selectedDate(),
+            line_key: button.dataset.line,
+            vendor_key: button.dataset.saveVendorAmount,
+            amount: Number(input.value || 0)
+          })
+        });
+        await load();
+        setStatus(`已修改總金額為 ${data.saved_amount} 索姆`, "good");
+      } catch (err) {
+        setStatus(err.message, "bad");
+      }
+    });
     document.getElementById("vendorCostForm").addEventListener("change", async event => {
       const input = event.target.closest("[data-vendor-receipt]");
       if (!input || !input.files[0]) return;

@@ -3475,6 +3475,38 @@ def apply_vendor_totals(report_date):
     return list_vendor_costs(report_date)
 
 
+def update_vendor_amount(report_date, line_key, vendor_key, amount):
+    vendors = {(vendor["line_key"], vendor["key"]): vendor for vendor in current_vendors()}
+    vendor = vendors.get((line_key, vendor_key))
+    if not vendor:
+        raise ValueError("廠商不正確")
+    amount = float(amount)
+    if amount < 0:
+        raise ValueError("總金額不能小於 0")
+    now = datetime.now().isoformat(timespec="seconds")
+    with extra_db() as conn:
+        row = conn.execute(
+            """
+            SELECT receipt_path FROM vendor_receipts
+            WHERE report_date = ? AND line_key = ? AND vendor_key = ?
+            """,
+            (report_date, line_key, vendor_key),
+        ).fetchone()
+        if not row or not row["receipt_path"]:
+            raise ValueError("請先上傳這間廠商的收據")
+        conn.execute(
+            """
+            UPDATE vendor_receipts
+            SET amount = ?, updated_at = ?
+            WHERE report_date = ? AND line_key = ? AND vendor_key = ?
+            """,
+            (amount, now, report_date, line_key, vendor_key),
+        )
+    result = apply_vendor_totals(report_date)
+    result["saved_amount"] = amount
+    return result
+
+
 def save_vendor_receipt(report_date, line_key, vendor_key, file_bytes, content_type, amount_override=None):
     vendors = { (vendor["line_key"], vendor["key"]): vendor for vendor in current_vendors() }
     vendor = vendors.get((line_key, vendor_key))
@@ -3677,6 +3709,13 @@ def extra_admin_post(path, payload):
                 (str(payload.get("date") or today_key()), str(payload.get("check_item") or ""), str(payload.get("result") or ""), str(payload.get("note") or ""), now),
             )
         return extra_admin_get("/api/admin/safety", {})
+    if path == "/api/admin/vendor-amount":
+        return update_vendor_amount(
+            str(payload.get("date") or today_key()),
+            str(payload.get("line_key") or ""),
+            str(payload.get("vendor_key") or ""),
+            payload.get("amount"),
+        )
     if path == "/api/admin/settings":
         if "meals" in payload:
             set_setting("meals", json.dumps(payload.get("meals") or canteen_extra.DEFAULT_MEALS, ensure_ascii=False))
@@ -4048,6 +4087,7 @@ class Handler(BaseHTTPRequestHandler):
             "/api/admin/waste",
             "/api/admin/safety",
             "/api/admin/settings",
+            "/api/admin/vendor-amount",
         }
         if parsed.path in extra_paths:
             if not self.require_admin():

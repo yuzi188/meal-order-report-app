@@ -99,6 +99,24 @@ class BishkekTests(unittest.TestCase):
         self.assertEqual(totals["halal_food"], 200)
         self.assertEqual([vendor["name"] for vendor in app.canteen_extra.DEFAULT_VENDORS], ["青菜商", "冷凍貨商", "豬肉商", "青菜商", "冷凍商"])
 
+    def test_vendor_amount_requires_receipt_then_can_correct(self):
+        with self.assertRaises(ValueError):
+            app.update_vendor_amount(app.today_key(), "taiwan", "pork", 123)
+        app.init_db()
+        with app.extra_db() as conn:
+            conn.execute(
+                """
+                INSERT INTO vendor_receipts (
+                    report_date, line_key, vendor_key, vendor_name, amount, currency, receipt_path, ai_raw, items_json, updated_at
+                ) VALUES (?, ?, ?, ?, ?, 'KGS', 'receipt.jpg', '{}', '[]', 'now')
+                """,
+                (app.today_key(), "taiwan", "pork", "豬肉商", 400),
+            )
+        result = app.update_vendor_amount(app.today_key(), "taiwan", "pork", 455.5)
+        pork = next(vendor for vendor in result["vendors"] if vendor["key"] == "pork")
+        self.assertEqual(pork["amount"], 455.5)
+        self.assertEqual(result["totals"]["pork_cost"], 455.5)
+
     def test_bot_parse(self):
         payload = app.parse_bot_3f_report("一廠\n午餐 清真 10 台灣 4")
         self.assertEqual(payload["unit"], "一廠")
