@@ -2163,7 +2163,8 @@ def main_reply_keyboard():
             ],
             [{"text": "\u4eba\u6578\u56de\u5831"}, {"text": "\u6bcf\u65e5\u83dc\u91d1"}],
             [{"text": "\u4eca\u65e5\u83dc\u55ae"}, {"text": "\u9001\u9910\u7e3d\u8868"}],
-            [{"text": "\u9001\u9910\u7e3d\u6578"}, {"text": "\u53d6\u6d88"}],
+            [{"text": "\u9001\u9910\u7e3d\u6578"}, {"text": "調味品盤點"}],
+            [{"text": "\u53d6\u6d88"}],
         ],
         "resize_keyboard": True,
         "is_persistent": True,
@@ -2622,6 +2623,15 @@ def handle_telegram_update(update):
     if text.startswith("/test") or text.startswith("/\u6e2c\u8a66") or text.startswith("/\u6d4b\u8bd5"):
         telegram_send_message(chat_id, f"bot \u6709\u6536\u5230\u8a0a\u606f\nchat_id: {chat_id}", message_id)
         return {"ok": True, "action": "test", "chat_id": chat_id}
+
+    if normalized in {"調味品盤點", "调味品盘点"} or text.startswith("/seasoning"):
+        stock = seasoning_stock()
+        lines = ["調味品盤點", "請打開食堂小程式，點「調味品盤點」填剩餘量。", "不用記每次拿取，定期盤點即可。"]
+        for item in stock.get("items") or []:
+            remain = item.get("remaining_qty")
+            lines.append(f"{item['name']}：剩餘 {remain if remain is not None else '未盤點'} {item.get('status') or ''}".strip())
+        telegram_send_message(chat_id, "\n".join(lines), message_id)
+        return {"ok": True, "action": "seasoning_stock"}
 
     if (
         text.startswith("/menu")
@@ -3708,6 +3718,98 @@ def inventory_usage_rows(first_date):
     return rows
 
 
+def seasoning_stock():
+    init_db()
+    with extra_db() as conn:
+        receipts = [
+            dict(row)
+            for row in conn.execute(
+                """
+                SELECT name_zh, item_name, original_name, unit, SUM(qty) AS inbound_qty, MAX(unit_price) AS last_price
+                FROM price_records
+                WHERE vendor_key = 'seasoning'
+                GROUP BY name_zh, item_name, unit
+                ORDER BY name_zh, item_name
+                """
+            )
+        ]
+        counts = [
+            dict(row)
+            for row in conn.execute(
+                """
+                SELECT item_name, remaining_qty, unit, status, note, report_date, updated_at
+                FROM seasoning_counts
+                WHERE id IN (SELECT MAX(id) FROM seasoning_counts GROUP BY item_name)
+                """
+            )
+        ]
+    count_map = {row["item_name"]: row for row in counts}
+    items = []
+    seen = set()
+    for row in receipts:
+        name = str(row.get("name_zh") or row.get("item_name") or "").strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        latest = count_map.get(name) or {}
+        items.append(
+            {
+                "name": name,
+                "original_name": row.get("original_name") or "",
+                "unit": row.get("unit") or latest.get("unit") or "",
+                "inbound_qty": float(row.get("inbound_qty") or 0),
+                "remaining_qty": latest.get("remaining_qty"),
+                "status": latest.get("status") or "",
+                "counted_on": latest.get("report_date") or "",
+                "last_price": float(row.get("last_price") or 0),
+            }
+        )
+    for name, latest in count_map.items():
+        if name not in seen:
+            items.append(
+                {
+                    "name": name,
+                    "original_name": "",
+                    "unit": latest.get("unit") or "",
+                    "inbound_qty": 0,
+                    "remaining_qty": latest.get("remaining_qty"),
+                    "status": latest.get("status") or "",
+                    "counted_on": latest.get("report_date") or "",
+                    "last_price": 0,
+                }
+            )
+    return {"date": today_key(), "items": items}
+
+
+def save_seasoning_count(payload):
+    item_name = str(payload.get("item_name") or "").strip()
+    if not item_name:
+        raise ValueError("請填寫調味品名稱")
+    status = str(payload.get("status") or "").strip()
+    remaining = payload.get("remaining_qty")
+    remaining_qty = float(remaining) if remaining not in {None, ""} else 0
+    if remaining_qty < 0:
+        raise ValueError("剩餘數量不能小於 0")
+    now = datetime.now().isoformat(timespec="seconds")
+    with extra_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO seasoning_counts (report_date, item_name, remaining_qty, unit, status, note, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(payload.get("date") or today_key()),
+                item_name,
+                remaining_qty,
+                str(payload.get("unit") or ""),
+                status,
+                str(payload.get("note") or ""),
+                now,
+            ),
+        )
+    return seasoning_stock()
+
+
 def extra_admin_get(path, params):
     if path == "/api/admin/vendor-costs":
         return list_vendor_costs(params.get("date", [today_key()])[0])
@@ -3753,18 +3855,8 @@ def extra_admin_get(path, params):
                     """
                 )
             ]
-            waste_rows = [dict(row) for row in conn.execute("SELECT * FROM waste_log")]
-            first_date = conn.execute("SELECT MIN(report_date) FROM price_records").fetchone()[0]
-        usage_rows = inventory_usage_rows(first_date)
-        for item in items:
-            used = matched_qty(item, usage_rows)
-            wasted = matched_qty(item, waste_rows, name_key="item")
-            inbound = float(item.get("qty") or 0)
-            item["inbound_qty"] = inbound
-            item["used_qty"] = round(used, 3)
-            item["waste_qty"] = round(wasted, 3)
-            item["qty"] = round(inbound - used - wasted, 3)
-        return {"items": items, "receipts": receipts, "usage": usage_rows}
+        seasoning = seasoning_stock()
+        return {"items": items, "receipts": receipts, "seasoning": seasoning}
     if path == "/api/admin/waste":
         with extra_db() as conn:
             return [dict(row) for row in conn.execute("SELECT * FROM waste_log ORDER BY id DESC LIMIT 200")]
@@ -4037,6 +4129,9 @@ class Handler(BaseHTTPRequestHandler):
                     "lines": [{"key": "halal", "label": "清真餐"}, {"key": "taiwan", "label": "台灣餐"}],
                 }
             )
+            return
+        if parsed.path == "/api/seasoning-stock":
+            self.send_json(seasoning_stock())
             return
         if parsed.path == "/api/summary":
             date = params.get("date", [today_key()])[0]
@@ -4313,6 +4408,14 @@ class Handler(BaseHTTPRequestHandler):
                 payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
                 report_date = str(payload.get("date") or today_key())
                 self.send_json(broadcast_delivery_table(report_date))
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, 400)
+            return
+        if parsed.path == "/api/seasoning-count":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                self.send_json(save_seasoning_count(payload))
             except Exception as exc:
                 self.send_json({"error": str(exc)}, 400)
             return

@@ -146,10 +146,26 @@ class BishkekTests(unittest.TestCase):
             )
         data = app.extra_admin_get("/api/admin/inventory", {})
         potato = next(item for item in data["items"] if item["name_zh"] == "馬鈴薯")
-        self.assertEqual(potato["inbound_qty"], 15)
+        self.assertEqual(potato["qty"], 15)
         self.assertEqual(potato["last_price"], 22)
         self.assertEqual(potato["source"], "receipt")
-        self.assertEqual(potato["qty"], round(potato["inbound_qty"] - potato["used_qty"] - potato["waste_qty"], 3))
+
+    def test_seasoning_count_updates_remaining(self):
+        app.init_db()
+        with app.extra_db() as conn:
+            conn.execute(
+                """
+                INSERT INTO price_records (
+                    report_date, line_key, vendor_key, vendor_name, item_name, original_name, name_zh, qty, unit, unit_price, amount, created_at
+                ) VALUES (?, 'shared', 'seasoning', '調味品商', '醬油', 'соевый соус', '醬油', 6, '瓶', 80, 480, 'now')
+                """,
+                (app.today_key(),),
+            )
+        stock = app.save_seasoning_count({"item_name": "醬油", "remaining_qty": 2, "status": "快沒了", "unit": "瓶"})
+        item = next(row for row in stock["items"] if row["name"] == "醬油")
+        self.assertEqual(item["inbound_qty"], 6)
+        self.assertEqual(item["remaining_qty"], 2)
+        self.assertEqual(item["status"], "快沒了")
 
     def test_bot_parse(self):
         payload = app.parse_bot_3f_report("一廠\n午餐 清真 10 台灣 4")
