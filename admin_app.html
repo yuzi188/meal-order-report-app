@@ -255,27 +255,12 @@
     </section>
     <section class="panel tab-panel" data-panel="input">
       <h2>每日菜金輸入</h2>
-      <div class="expense-grid" id="expenseForm">
-        <div><label for="pork_cost">豬肉商</label><input id="pork_cost" data-expense="pork_cost" type="number" step="0.01" min="0"></div>
-        <div><label for="vegetable_cost">青菜商</label><input id="vegetable_cost" data-expense="vegetable_cost" type="number" step="0.01" min="0"></div>
-        <div><label for="frozen_cost">冷凍商</label><input id="frozen_cost" data-expense="frozen_cost" type="number" step="0.01" min="0"></div>
-        <div><label for="cambodia_cost">清真餐菜金</label><input id="cambodia_cost" data-expense="cambodia_cost" type="number" step="0.01" min="0"></div>
-        <div><label for="halal_receipt">清真餐收據</label><input id="halal_receipt" type="file" accept="image/*"></div>
-        <div><label for="taiwan_receipt">台灣餐收據</label><input id="taiwan_receipt" type="file" accept="image/*"></div>
-        <div><label for="grocery_cost">雜貨</label><input id="grocery_cost" data-expense="grocery_cost" type="number" step="0.01" min="0"></div>
-        <div><label for="gas_cost">瓦斯</label><input id="gas_cost" data-expense="gas_cost" type="number" step="0.01" min="0"></div>
-        <div><label for="water_cost">水</label><input id="water_cost" data-expense="water_cost" type="number" step="0.01" min="0"></div>
-        <div><label for="meal_box_cost">餐盒</label><input id="meal_box_cost" data-expense="meal_box_cost" type="number" step="0.01" min="0"></div>
-        <div><label for="corner_store_cost">柑仔店</label><input id="corner_store_cost" data-expense="corner_store_cost" type="number" step="0.01" min="0"></div>
-        <div><label for="rice_cost">大米</label><input id="rice_cost" data-expense="rice_cost" type="number" step="0.01" min="0"></div>
-        <div><label for="ice_cost">冰塊</label><input id="ice_cost" data-expense="ice_cost" type="number" step="0.01" min="0"></div>
-        <div><label for="cost_68">68菜商</label><input id="cost_68" data-expense="cost_68" type="number" step="0.01" min="0"></div>
-        <div><label for="cost_68_frozen">68冷凍</label><input id="cost_68_frozen" data-expense="cost_68_frozen" type="number" step="0.01" min="0"></div>
-      </div>
+      <div class="hint">清真餐、台灣餐分開記帳。每間廠商都要附上收據，AI 會判斷金額並記錄品項價格。豬肉商只出現在台灣餐。</div>
+      <div id="vendorCostForm">讀取廠商收據中...</div>
       <div class="expense-actions">
-        <button id="saveExpense" type="button">儲存今日菜金</button>
-        <div class="hint">豬肉商、青菜商、冷凍商納入台灣餐菜金；清真餐菜金跟清真餐人數計算。豬肉商只計入台灣餐。收據可上傳，金額仍手動輸入。雜貨、瓦斯、水、餐盒、柑仔店、大米、冰塊不算每日菜金平均，但會進入每5天總成本。</div>
+        <button id="saveExpense" type="button">重新整理今日菜金</button>
       </div>
+      <div id="priceRecordWrap"></div>
     </section>
 
     <section class="panel tab-panel" data-panel="daily">
@@ -316,12 +301,7 @@
               <th>雜貨</th>
               <th>瓦斯</th>
               <th>水</th>
-              <th>餐盒</th>
-              <th>柑仔店</th>
               <th>大米</th>
-              <th>冰塊</th>
-              <th>68菜商</th>
-              <th>68冷凍</th>
               <th>菜金</th>
               <th>其他成本</th>
               <th>總成本</th>
@@ -697,7 +677,9 @@
         const data = await extraApi("/api/admin/settings");
         document.getElementById("settingsPanel").innerHTML = (data.meals || []).map((m, i) =>
           `<div class="expense-grid"><div><label>名稱</label><input data-meal-label="${i}" value="${m.label}"></div><div><label>時間</label><input data-meal-time="${i}" value="${m.time}"></div></div>`
-        ).join("") + `<button type="button" id="saveSettings">儲存四餐設定</button>`;
+        ).join("") + `<h3>廠商清單</h3><div class="hint">一行一間：餐線,代碼,名稱,food或other。餐線用 halal / taiwan / shared。</div>
+          <textarea id="vendorList">${(data.vendors || []).map(v => `${v.line_key},${v.key},${v.name},${v.cost_group || "food"}`).join("\n")}</textarea>
+          <button type="button" id="saveSettings">儲存設定</button>`;
       }
     }
 
@@ -738,8 +720,43 @@
       const row = selectedRow();
       expenseFields.forEach(field => {
         const input = document.querySelector(`[data-expense="${field}"]`);
+        if (!input) return;
         input.value = row && row[field] ? row[field] : "";
       });
+      loadVendorCosts().catch(err => setStatus(err.message, "bad"));
+    }
+
+    async function loadVendorCosts() {
+      const date = selectedDate();
+      const data = await extraApi(`/api/admin/vendor-costs?date=${encodeURIComponent(date)}`);
+      const groups = [
+        ["halal", "清真餐廠商"],
+        ["taiwan", "台灣餐廠商"],
+        ["shared", "共用廠商"]
+      ];
+      document.getElementById("vendorCostForm").innerHTML = groups.map(([line, title]) => `
+        <section class="panel">
+          <h3>${title}</h3>
+          ${(data.vendors || []).filter(vendor => vendor.line_key === line).map(vendor => `
+            <div class="expense-grid" style="margin-bottom:10px">
+              <div>
+                <label>${vendor.name}</label>
+                <div>${vendor.has_receipt ? `AI 金額 ${vendor.amount} 索姆` : "尚未附收據"}</div>
+                ${vendor.receipt_url ? `<a href="${vendor.receipt_url}" target="_blank">查看收據</a>` : ""}
+              </div>
+              <div>
+                <label>收據照片</label>
+                <input type="file" accept="image/*" data-vendor-receipt="${vendor.key}" data-line="${vendor.line_key}">
+              </div>
+            </div>
+            ${(vendor.items || []).length ? `<div class="hint">${vendor.items.map(item => `${item.name} ${item.unit_price || item.amount}`).join("、")}</div>` : ""}
+          `).join("")}
+        </section>
+      `).join("") + (data.ai_ready ? "" : `<p class="hint">尚未設定 OPENAI_API_KEY，上傳收據後無法用 AI 判斷金額。</p>`);
+      document.getElementById("priceRecordWrap").innerHTML = `
+        <h3>今日價格紀錄</h3>
+        <table><thead><tr><th>餐線</th><th>廠商</th><th>品項</th><th>數量</th><th>單價</th><th>金額</th></tr></thead>
+        <tbody>${(data.prices || []).map(row => `<tr><td>${row.line_key === "halal" ? "清真餐" : row.line_key === "taiwan" ? "台灣餐" : "共用"}</td><td>${row.vendor_name}</td><td>${row.item_name}</td><td>${row.qty} ${row.unit || ""}</td><td>${row.unit_price}</td><td>${row.amount}</td></tr>`).join("")}</tbody></table>`;
     }
 
     function populateMonthOverheadForm(data) {
@@ -958,7 +975,7 @@
                   <strong>供應商細項</strong>
                   豬肉商 ${money(row.pork_cost)} / 青菜商 ${money(row.vegetable_cost)} / 冷凍商 ${money(row.frozen_cost)}<br>
                   雜貨 ${money(row.grocery_cost)} / 瓦斯 ${money(row.gas_cost)} / 水 ${money(row.water_cost)}<br>
-                  餐盒 ${money(row.meal_box_cost)} / 柑仔店 ${money(row.corner_store_cost)} / 大米 ${money(row.rice_cost)} / 冰塊 ${money(row.ice_cost)}
+                  大米 ${money(row.rice_cost)}
                 </div>
               </div>
             </td>
@@ -976,12 +993,7 @@
           <td>${money(row.grocery_cost)}</td>
           <td>${money(row.gas_cost)}</td>
           <td>${money(row.water_cost)}</td>
-          <td>${money(row.meal_box_cost)}</td>
-          <td>${money(row.corner_store_cost)}</td>
           <td>${money(row.rice_cost)}</td>
-          <td>${money(row.ice_cost)}</td>
-          <td>${money(row.cost_68)}</td>
-          <td>${money(row.cost_68_frozen)}</td>
           <td>${money(row.cost)}</td>
           <td>${money(row.other_cost)}</td>
           <td>${money(row.total_expense_cost)}</td>
@@ -1225,40 +1237,8 @@
     }
 
     async function saveExpense() {
-      const date = selectedDate();
-      const button = document.getElementById("saveExpense");
-      const payload = { date };
-      expenseFields.forEach(field => {
-        const input = document.querySelector(`[data-expense="${field}"]`);
-        payload[field] = input ? input.value : "";
-      });
-      button.disabled = true;
-      setStatus(`${date} 菜金儲存中...`, "");
-      try {
-        const res = await fetch("/api/cost", {
-          method: "POST",
-          cache: "no-store",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "儲存失敗");
-        for (const [id, line] of [["halal_receipt", "halal"], ["taiwan_receipt", "taiwan"]]) {
-          const file = document.getElementById(id)?.files?.[0];
-          if (!file) continue;
-          const form = new FormData();
-          form.append("date", date);
-          form.append("line_key", line);
-          form.append("photo", file);
-          const upload = await fetch("/api/admin/receipt-photo", { method: "POST", body: form });
-          const uploaded = await upload.json();
-          if (!upload.ok) throw new Error(uploaded.error || "收據上傳失敗");
-        }
-        await load();
-        setStatus(`${date} 菜金已儲存`, "good");
-      } finally {
-        button.disabled = false;
-      }
+      await load();
+      setStatus("已重新整理今日菜金", "good");
     }
 
     async function saveMonthOverhead() {
@@ -1357,6 +1337,26 @@
     });
     document.getElementById("reload").addEventListener("click", () => load().catch(err => setStatus(err.message, "bad")));
     document.getElementById("saveExpense").addEventListener("click", () => saveExpense().catch(err => setStatus(err.message, "bad")));
+    document.getElementById("vendorCostForm").addEventListener("change", async event => {
+      const input = event.target.closest("[data-vendor-receipt]");
+      if (!input || !input.files[0]) return;
+      const date = selectedDate();
+      setStatus(`${input.dataset.vendorReceipt} 收據辨識中...`, "");
+      const form = new FormData();
+      form.append("date", date);
+      form.append("line_key", input.dataset.line);
+      form.append("vendor_key", input.dataset.vendorReceipt);
+      form.append("photo", input.files[0]);
+      try {
+        const res = await fetch("/api/admin/vendor-receipt", { method: "POST", body: form });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "收據辨識失敗");
+        await load();
+        setStatus(`AI 已判斷金額 ${data.saved_amount} 索姆，並記錄價格`, "good");
+      } catch (err) {
+        setStatus(err.message, "bad");
+      }
+    });
     document.addEventListener("click", event => {
       const actions = {
         saveHr: () => extraApi("/api/admin/hr", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
@@ -1388,8 +1388,12 @@
           check_item: document.getElementById("safe_item").value, result: document.getElementById("safe_result").value, date: selectedDate()
         })}).then(() => loadExtraPanel("safety")),
         saveSettings: () => extraApi("/api/admin/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-          meals: [0, 1, 2, 3].map(i => ({ key: ["breakfast", "lunch", "dinner", "late_night"][i], label: document.querySelector(`[data-meal-label="${i}"]`).value, time: document.querySelector(`[data-meal-time="${i}"]`).value }))
-        })}).then(() => setStatus("四餐設定已儲存", "good"))
+          meals: [0, 1, 2, 3].map(i => ({ key: ["breakfast", "lunch", "dinner", "late_night"][i], label: document.querySelector(`[data-meal-label="${i}"]`).value, time: document.querySelector(`[data-meal-time="${i}"]`).value })),
+          vendors: document.getElementById("vendorList").value.split("\n").map(line => line.trim()).filter(Boolean).map(line => {
+            const [line_key, key, name, cost_group] = line.split(",").map(part => part.trim());
+            return { line_key, key, name, cost_group: cost_group || "food" };
+          })
+        })}).then(() => setStatus("設定已儲存", "good"))
       };
       if (actions[event.target.id]) actions[event.target.id]().catch(err => setStatus(err.message, "bad"));
     });

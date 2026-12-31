@@ -129,6 +129,32 @@ def init_extra_tables(conn):
             updated_at TEXT NOT NULL,
             PRIMARY KEY (report_date, line_key)
         );
+        CREATE TABLE IF NOT EXISTS vendor_receipts (
+            report_date TEXT NOT NULL,
+            line_key TEXT NOT NULL,
+            vendor_key TEXT NOT NULL,
+            vendor_name TEXT NOT NULL,
+            amount REAL NOT NULL DEFAULT 0,
+            currency TEXT NOT NULL DEFAULT 'KGS',
+            receipt_path TEXT NOT NULL DEFAULT '',
+            ai_raw TEXT NOT NULL DEFAULT '',
+            items_json TEXT NOT NULL DEFAULT '[]',
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (report_date, line_key, vendor_key)
+        );
+        CREATE TABLE IF NOT EXISTS price_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            report_date TEXT NOT NULL,
+            line_key TEXT NOT NULL,
+            vendor_key TEXT NOT NULL,
+            vendor_name TEXT NOT NULL,
+            item_name TEXT NOT NULL,
+            qty REAL NOT NULL DEFAULT 0,
+            unit TEXT NOT NULL DEFAULT '',
+            unit_price REAL NOT NULL DEFAULT 0,
+            amount REAL NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS staff (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
@@ -276,6 +302,160 @@ def prep_list(menu_day, summary):
             for (name, unit, line), qty in sorted(purchase.items())
         ],
     }
+
+
+DEFAULT_VENDORS = [
+    {"key": "halal_meat", "name": "牛羊肉商", "line_key": "halal", "cost_group": "food"},
+    {"key": "halal_chicken", "name": "雞肉商", "line_key": "halal", "cost_group": "food"},
+    {"key": "halal_vegetable", "name": "青菜商", "line_key": "halal", "cost_group": "food"},
+    {"key": "halal_frozen", "name": "冷凍商", "line_key": "halal", "cost_group": "food"},
+    {"key": "halal_rice", "name": "大米商", "line_key": "halal", "cost_group": "food"},
+    {"key": "halal_grocery", "name": "雜貨商", "line_key": "halal", "cost_group": "other"},
+    {"key": "pork", "name": "豬肉商", "line_key": "taiwan", "cost_group": "food"},
+    {"key": "taiwan_vegetable", "name": "青菜商", "line_key": "taiwan", "cost_group": "food"},
+    {"key": "taiwan_frozen", "name": "冷凍商", "line_key": "taiwan", "cost_group": "food"},
+    {"key": "taiwan_rice", "name": "大米商", "line_key": "taiwan", "cost_group": "food"},
+    {"key": "taiwan_grocery", "name": "雜貨商", "line_key": "taiwan", "cost_group": "other"},
+    {"key": "gas", "name": "瓦斯商", "line_key": "shared", "cost_group": "other"},
+    {"key": "water", "name": "水商", "line_key": "shared", "cost_group": "other"},
+]
+
+
+def vendors_config(get_setting):
+    stored = get_setting("vendors")
+    if stored:
+        try:
+            vendors = json.loads(stored)
+            if isinstance(vendors, list) and vendors:
+                return vendors
+        except Exception:
+            pass
+    return json.loads(json.dumps(DEFAULT_VENDORS))
+
+
+def parse_receipt_json(text):
+    raw = str(text or "").strip()
+    if raw.startswith("```"):
+        raw = raw.strip("`")
+        raw = raw.split("\n", 1)[-1]
+    start = raw.find("{")
+    end = raw.rfind("}")
+    if start < 0 or end < start:
+        raise ValueError("AI 沒有讀到收據金額")
+    data = json.loads(raw[start : end + 1])
+    total = float(data.get("total") or 0)
+    items = []
+    for item in data.get("items") or []:
+        name = str(item.get("name") or "").strip()
+        if not name:
+            continue
+        qty = float(item.get("qty") or 0)
+        unit_price = float(item.get("unit_price") or 0)
+        amount = float(item.get("amount") or 0)
+        if not amount and qty and unit_price:
+            amount = qty * unit_price
+        items.append(
+            {
+                "name": name,
+                "qty": qty,
+                "unit": str(item.get("unit") or ""),
+                "unit_price": unit_price,
+                "amount": round(amount, 2),
+            }
+        )
+    if total <= 0 and items:
+        total = sum(item["amount"] for item in items)
+    if total <= 0:
+        raise ValueError("AI 沒有判斷出收據總額")
+    return {
+        "currency": str(data.get("currency") or "KGS"),
+        "total": round(total, 2),
+        "vendor_name": str(data.get("vendor_name") or ""),
+        "items": items,
+    }
+
+
+def read_receipt_with_ai(image_bytes, content_type, api_key, model="gpt-4o-mini"):
+    import base64
+    import urllib.request
+
+    if not api_key:
+        raise ValueError("尚未設定 OPENAI_API_KEY，無法用 AI 判斷收據金額")
+    mime = content_type if content_type in {"image/jpeg", "image/png", "image/webp", "image/gif"} else "image/jpeg"
+    payload = {
+        "model": model,
+        "temperature": 0,
+        "messages": [
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": (
+                            "請讀這張收據，只回 JSON，不要其他文字。"
+                            "格式：{\"currency\":\"KGS\",\"total\":0,\"vendor_name\":\"\","
+                            "\"items\":[{\"name\":\"\",\"qty\":0,\"unit\":\"\",\"unit_price\":0,\"amount\":0}]}。"
+                            "total 是收據總額。看得到的品項都要列出單價與金額。幣別若是索姆就填 KGS。"
+                        ),
+                    },
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:{mime};base64,{base64.b64encode(image_bytes).decode('ascii')}"},
+                    },
+                ],
+            }
+        ],
+    }
+    request = urllib.request.Request(
+        "https://api.openai.com/v1/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=60) as response:
+        body = json.loads(response.read().decode("utf-8"))
+    text = (((body.get("choices") or [{}])[0].get("message") or {}).get("content")) or ""
+    return parse_receipt_json(text)
+
+
+def vendor_cost_totals(receipts, vendors):
+    by_key = {vendor["key"]: vendor for vendor in vendors}
+    totals = {
+        "halal_food": 0.0,
+        "taiwan_food": 0.0,
+        "pork_cost": 0.0,
+        "vegetable_cost": 0.0,
+        "frozen_cost": 0.0,
+        "grocery_cost": 0.0,
+        "rice_cost": 0.0,
+        "gas_cost": 0.0,
+        "water_cost": 0.0,
+    }
+    for receipt in receipts:
+        vendor = by_key.get(receipt["vendor_key"]) or {}
+        amount = float(receipt.get("amount") or 0)
+        line = vendor.get("line_key") or receipt.get("line_key")
+        group = vendor.get("cost_group") or "food"
+        key = vendor.get("key") or receipt.get("vendor_key")
+        if key == "pork":
+            totals["pork_cost"] += amount
+        elif key in {"taiwan_vegetable", "halal_vegetable"} and line == "taiwan":
+            totals["vegetable_cost"] += amount
+        elif key in {"taiwan_frozen"}:
+            totals["frozen_cost"] += amount
+        elif "grocery" in key:
+            totals["grocery_cost"] += amount
+        elif "rice" in key:
+            totals["rice_cost"] += amount
+        elif key == "gas":
+            totals["gas_cost"] += amount
+        elif key == "water":
+            totals["water_cost"] += amount
+        if line == "halal" and group == "food":
+            totals["halal_food"] += amount
+        if line == "taiwan" and group == "food":
+            totals["taiwan_food"] += amount
+    return {key: round(value, 2) for key, value in totals.items()}
 
 
 def billing_rows(clients, summaries, prices):

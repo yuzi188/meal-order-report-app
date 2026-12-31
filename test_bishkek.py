@@ -78,6 +78,24 @@ class BishkekTests(unittest.TestCase):
         self.assertEqual(day["meals"][1]["items"][0]["dish"], "烤羊肉")
         self.assertEqual([item["dish"] for item in other_day["meals"][1]["items"]], original_other)
 
+    def test_receipt_ai_parse_and_vendor_totals(self):
+        parsed = app.canteen_extra.parse_receipt_json(
+            '{"currency":"KGS","total":350,"vendor_name":"青菜行","items":[{"name":"土豆","qty":10,"unit":"kg","unit_price":20,"amount":200},{"name":"洋蔥","qty":5,"unit":"kg","unit_price":30,"amount":150}]}'
+        )
+        self.assertEqual(parsed["total"], 350)
+        self.assertEqual(len(parsed["items"]), 2)
+        totals = app.canteen_extra.vendor_cost_totals(
+            [
+                {"vendor_key": "pork", "line_key": "taiwan", "amount": 400},
+                {"vendor_key": "halal_meat", "line_key": "halal", "amount": 500},
+                {"vendor_key": "taiwan_vegetable", "line_key": "taiwan", "amount": 80},
+            ],
+            app.canteen_extra.DEFAULT_VENDORS,
+        )
+        self.assertEqual(totals["pork_cost"], 400)
+        self.assertEqual(totals["taiwan_food"], 480)
+        self.assertEqual(totals["halal_food"], 500)
+
     def test_bot_parse(self):
         payload = app.parse_bot_3f_report("一廠\n午餐 清真 10 台灣 4")
         self.assertEqual(payload["unit"], "一廠")

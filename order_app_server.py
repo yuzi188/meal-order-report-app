@@ -2914,11 +2914,7 @@ def db_cost_rows(start_date, end_date):
         conn.row_factory = sqlite3.Row
         rows = conn.execute(
             """
-            SELECT report_date, taiwan_cost, cambodia_cost, taiwan_count,
-                   cambodia_count, note, updated_at, counts_locked,
-                   pork_cost, vegetable_cost, frozen_cost, grocery_cost,
-                   gas_cost, water_cost, meal_box_cost, corner_store_cost,
-                   rice_cost, ice_cost, cost_68, cost_68_frozen
+            SELECT *
             FROM daily_costs
             WHERE report_date >= ? AND report_date <= ?
             ORDER BY report_date
@@ -3134,7 +3130,7 @@ def build_cost_row(report_date, stored):
         + supplier_costs["cost_68"]
         + supplier_costs["cost_68_frozen"]
     )
-    taiwan_food_cost = supplier_food_cost if supplier_food_cost else taiwan_cost
+    taiwan_food_cost = taiwan_cost if taiwan_cost else supplier_food_cost
     total_cost = taiwan_food_cost + cambodia_cost
     total_expense_cost = total_cost + other_cost
     total_count = taiwan_count + cambodia_count
@@ -3410,7 +3406,155 @@ def extra_db():
     return conn
 
 
+def current_vendors():
+    try:
+        return canteen_extra.vendors_config(get_setting)
+    except Exception:
+        return json.loads(json.dumps(canteen_extra.DEFAULT_VENDORS))
+
+
+def list_vendor_costs(report_date):
+    init_db()
+    vendors = current_vendors()
+    with extra_db() as conn:
+        receipts = [
+            dict(row)
+            for row in conn.execute(
+                "SELECT * FROM vendor_receipts WHERE report_date = ? ORDER BY line_key, vendor_key",
+                (report_date,),
+            )
+        ]
+        prices = [
+            dict(row)
+            for row in conn.execute(
+                "SELECT * FROM price_records WHERE report_date = ? ORDER BY id DESC",
+                (report_date,),
+            )
+        ]
+    receipt_map = {(row["line_key"], row["vendor_key"]): row for row in receipts}
+    rows = []
+    for vendor in vendors:
+        stored = receipt_map.get((vendor["line_key"], vendor["key"])) or {}
+        rows.append(
+            {
+                **vendor,
+                "amount": float(stored.get("amount") or 0),
+                "receipt_url": f"/api/admin/vendor-receipt-file?date={report_date}&line={vendor['line_key']}&vendor={vendor['key']}" if stored.get("receipt_path") else "",
+                "items": json.loads(stored.get("items_json") or "[]"),
+                "has_receipt": bool(stored.get("receipt_path")),
+            }
+        )
+    return {
+        "date": report_date,
+        "vendors": rows,
+        "prices": prices,
+        "totals": canteen_extra.vendor_cost_totals(receipts, vendors),
+        "ai_ready": bool(OPENAI_API_KEY),
+        "currency": "KGS",
+    }
+
+
+def apply_vendor_totals(report_date):
+    data = list_vendor_costs(report_date)
+    totals = data["totals"]
+    save_cost(
+        {
+            "date": report_date,
+            "cambodia_cost": totals["halal_food"],
+            "halal_cost": totals["halal_food"],
+            "taiwan_cost": totals["taiwan_food"],
+            "pork_cost": totals["pork_cost"],
+            "vegetable_cost": totals["vegetable_cost"],
+            "frozen_cost": totals["frozen_cost"],
+            "grocery_cost": totals["grocery_cost"],
+            "rice_cost": totals["rice_cost"],
+            "gas_cost": totals["gas_cost"],
+            "water_cost": totals["water_cost"],
+        }
+    )
+    return list_vendor_costs(report_date)
+
+
+def save_vendor_receipt(report_date, line_key, vendor_key, file_bytes, content_type, amount_override=None):
+    vendors = { (vendor["line_key"], vendor["key"]): vendor for vendor in current_vendors() }
+    vendor = vendors.get((line_key, vendor_key))
+    if not vendor:
+        raise ValueError("廠商不正確")
+    if vendor_key == "pork" and line_key != "taiwan":
+        raise ValueError("豬肉商收據只能記在台灣餐")
+    path = canteen_extra.save_upload(DATA_DIR / "uploads", file_bytes, content_type, f"receipt-{vendor_key}")
+    parsed = canteen_extra.read_receipt_with_ai(
+        file_bytes,
+        content_type,
+        OPENAI_API_KEY,
+        os.environ.get("OPENAI_RECEIPT_MODEL", "gpt-4o-mini"),
+    )
+    amount = float(amount_override) if amount_override not in {None, ""} else parsed["total"]
+    now = datetime.now().isoformat(timespec="seconds")
+    with extra_db() as conn:
+        conn.execute(
+            """
+            INSERT INTO vendor_receipts (
+                report_date, line_key, vendor_key, vendor_name, amount, currency, receipt_path, ai_raw, items_json, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(report_date, line_key, vendor_key) DO UPDATE SET
+                vendor_name = excluded.vendor_name,
+                amount = excluded.amount,
+                currency = excluded.currency,
+                receipt_path = excluded.receipt_path,
+                ai_raw = excluded.ai_raw,
+                items_json = excluded.items_json,
+                updated_at = excluded.updated_at
+            """,
+            (
+                report_date,
+                line_key,
+                vendor_key,
+                vendor["name"],
+                amount,
+                parsed.get("currency") or "KGS",
+                path,
+                json.dumps(parsed, ensure_ascii=False),
+                json.dumps(parsed.get("items") or [], ensure_ascii=False),
+                now,
+            ),
+        )
+        conn.execute(
+            "DELETE FROM price_records WHERE report_date = ? AND line_key = ? AND vendor_key = ?",
+            (report_date, line_key, vendor_key),
+        )
+        for item in parsed.get("items") or []:
+            conn.execute(
+                """
+                INSERT INTO price_records (
+                    report_date, line_key, vendor_key, vendor_name, item_name, qty, unit, unit_price, amount, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    report_date,
+                    line_key,
+                    vendor_key,
+                    vendor["name"],
+                    item["name"],
+                    item.get("qty") or 0,
+                    item.get("unit") or "",
+                    item.get("unit_price") or 0,
+                    item.get("amount") or 0,
+                    now,
+                ),
+            )
+    result = apply_vendor_totals(report_date)
+    result["parsed"] = parsed
+    result["saved_amount"] = amount
+    return result
+
+
 def extra_admin_get(path, params):
+    if path == "/api/admin/vendor-costs":
+        return list_vendor_costs(params.get("date", [today_key()])[0])
+    if path == "/api/admin/price-records":
+        date = params.get("date", [today_key()])[0]
+        return list_vendor_costs(date)
     if path == "/api/admin/hr":
         with extra_db() as conn:
             staff = [dict(row) for row in conn.execute("SELECT * FROM staff ORDER BY id")]
@@ -3456,7 +3600,7 @@ def extra_admin_get(path, params):
         rows = canteen_extra.billing_rows(DEPARTMENTS, summaries, LINE_MEAL_PRICES)
         return {"start": start, "end": end, "currency": "KGS", "rows": rows, "total": round(sum(row["total_amount"] for row in rows), 2)}
     if path == "/api/admin/settings":
-        return {"meals": current_meals(), "prices": LINE_MEAL_PRICES, "units": DEPARTMENTS}
+        return {"meals": current_meals(), "prices": LINE_MEAL_PRICES, "units": DEPARTMENTS, "vendors": current_vendors()}
     return None
 
 
@@ -3536,6 +3680,11 @@ def extra_admin_post(path, payload):
     if path == "/api/admin/settings":
         if "meals" in payload:
             set_setting("meals", json.dumps(payload.get("meals") or canteen_extra.DEFAULT_MEALS, ensure_ascii=False))
+        if "vendors" in payload:
+            vendors = payload.get("vendors") or []
+            if not isinstance(vendors, list) or not vendors:
+                raise ValueError("廠商清單不正確")
+            set_setting("vendors", json.dumps(vendors, ensure_ascii=False))
         return extra_admin_get("/api/admin/settings", {})
     return None
 
@@ -3726,6 +3875,23 @@ class Handler(BaseHTTPRequestHandler):
                 body = dish_image_svg(dish, category).encode("utf-8")
                 self.send_bytes(body, "image/svg+xml; charset=utf-8")
             return
+        if parsed.path == "/api/admin/vendor-receipt-file":
+            if not self.require_admin():
+                return
+            date_key = params.get("date", [today_key()])[0]
+            line_key = params.get("line", [""])[0]
+            vendor_key = params.get("vendor", [""])[0]
+            with extra_db() as conn:
+                row = conn.execute(
+                    "SELECT receipt_path FROM vendor_receipts WHERE report_date = ? AND line_key = ? AND vendor_key = ?",
+                    (date_key, line_key, vendor_key),
+                ).fetchone()
+            photo = Path(row["receipt_path"]) if row and row["receipt_path"] else None
+            if not photo or not photo.exists():
+                self.send_json({"error": "沒有收據照片"}, 404)
+                return
+            self.send_file(photo, dish_image_content_type(photo))
+            return
         if parsed.path == "/api/costs":
             if not self.require_admin():
                 return
@@ -3890,6 +4056,27 @@ class Handler(BaseHTTPRequestHandler):
                 length = int(self.headers.get("Content-Length", "0"))
                 payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
                 self.send_json(extra_admin_post(parsed.path, payload))
+            except Exception as exc:
+                self.send_json({"error": str(exc)}, 400)
+            return
+        if parsed.path == "/api/admin/vendor-receipt":
+            if not self.require_admin():
+                return
+            try:
+                fields, files = parse_multipart(self)
+                photo = files.get("photo") or files.get("file")
+                if not photo:
+                    raise ValueError("每間廠商都要附上收據")
+                self.send_json(
+                    save_vendor_receipt(
+                        fields.get("date") or today_key(),
+                        fields.get("line_key") or "",
+                        fields.get("vendor_key") or "",
+                        photo["content"],
+                        photo["content_type"],
+                        fields.get("amount"),
+                    )
+                )
             except Exception as exc:
                 self.send_json({"error": str(exc)}, 400)
             return
