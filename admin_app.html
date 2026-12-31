@@ -255,7 +255,7 @@
     </section>
     <section class="panel tab-panel" data-panel="input">
       <h2>每日菜金輸入</h2>
-      <div class="hint">每日菜金只計算清真餐青菜商、冷凍貨商，以及台灣餐青菜商、冷凍商、豬肉商。每間廠商都要附上收據，AI 會判斷金額並記錄品項價格。</div>
+      <div class="hint">每日菜金只計算清真餐青菜商、冷凍貨商，以及台灣餐青菜商、冷凍商、豬肉商。調味品商、米商、瓦斯也要附收據並記錄價格，但不算進每日菜金。每間廠商都要附上收據，AI 會判斷金額並記錄品項價格。</div>
       <div id="vendorCostForm">讀取廠商收據中...</div>
       <div class="expense-actions">
         <button id="saveExpense" type="button">重新整理今日菜金</button>
@@ -678,7 +678,7 @@
         document.getElementById("settingsPanel").innerHTML = (data.meals || []).map((m, i) =>
           `<div class="expense-grid"><div><label>名稱</label><input data-meal-label="${i}" value="${m.label}"></div><div><label>時間</label><input data-meal-time="${i}" value="${m.time}"></div></div>`
         ).join("") + `<h3>每日菜金廠商</h3>
-          <div>${(data.vendors || []).map(v => `${v.line_key === "halal" ? "清真餐" : "台灣餐"} ${v.name}`).join("、")}</div>
+          <div>${(data.vendors || []).map(v => `${v.line_key === "halal" ? "清真餐" : v.line_key === "taiwan" ? "台灣餐" : "其他"} ${v.name}`).join("、")}</div>
           <button type="button" id="saveSettings">儲存四餐設定</button>`;
       }
     }
@@ -731,7 +731,8 @@
       const data = await extraApi(`/api/admin/vendor-costs?date=${encodeURIComponent(date)}`);
       const groups = [
         ["halal", "清真餐廠商"],
-        ["taiwan", "台灣餐廠商"]
+        ["taiwan", "台灣餐廠商"],
+        ["shared", "其他廠商（不計入每日菜金）"]
       ];
       document.getElementById("vendorCostForm").innerHTML = groups.map(([line, title]) => `
         <section class="panel">

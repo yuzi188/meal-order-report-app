@@ -312,8 +312,13 @@ DEFAULT_VENDORS = [
     {"key": "pork", "name": "豬肉商", "line_key": "taiwan", "cost_group": "food"},
     {"key": "taiwan_vegetable", "name": "青菜商", "line_key": "taiwan", "cost_group": "food"},
     {"key": "taiwan_frozen", "name": "冷凍商", "line_key": "taiwan", "cost_group": "food"},
+    {"key": "seasoning", "name": "調味品商", "line_key": "shared", "cost_group": "other"},
+    {"key": "rice", "name": "米商", "line_key": "shared", "cost_group": "other"},
+    {"key": "gas", "name": "瓦斯", "line_key": "shared", "cost_group": "other"},
 ]
-DAILY_COST_VENDOR_KEYS = {vendor["key"] for vendor in DEFAULT_VENDORS}
+DAILY_COST_VENDOR_KEYS = {
+    vendor["key"] for vendor in DEFAULT_VENDORS if vendor["cost_group"] == "food"
+}
 
 
 def vendors_config(get_setting):
@@ -430,17 +435,21 @@ def vendor_cost_totals(receipts, vendors):
         line = vendor.get("line_key") or receipt.get("line_key")
         group = vendor.get("cost_group") or "food"
         key = vendor.get("key") or receipt.get("vendor_key")
-        if key not in DAILY_COST_VENDOR_KEYS:
-            continue
         if key == "pork":
             totals["pork_cost"] += amount
         elif key == "taiwan_vegetable":
             totals["vegetable_cost"] += amount
         elif key == "taiwan_frozen":
             totals["frozen_cost"] += amount
-        if line == "halal":
+        elif key == "seasoning":
+            totals["grocery_cost"] += amount
+        elif key == "rice":
+            totals["rice_cost"] += amount
+        elif key == "gas":
+            totals["gas_cost"] += amount
+        if key in DAILY_COST_VENDOR_KEYS and line == "halal":
             totals["halal_food"] += amount
-        if line == "taiwan":
+        if key in DAILY_COST_VENDOR_KEYS and line == "taiwan":
             totals["taiwan_food"] += amount
     return {key: round(value, 2) for key, value in totals.items()}
 

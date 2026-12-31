@@ -92,14 +92,19 @@ class BishkekTests(unittest.TestCase):
                 {"vendor_key": "halal_vegetable", "line_key": "halal", "amount": 120},
                 {"vendor_key": "halal_frozen", "line_key": "halal", "amount": 80},
                 {"vendor_key": "taiwan_vegetable", "line_key": "taiwan", "amount": 80},
-                {"vendor_key": "halal_rice", "line_key": "halal", "amount": 999},
+                {"vendor_key": "rice", "line_key": "shared", "amount": 999},
+                {"vendor_key": "seasoning", "line_key": "shared", "amount": 50},
+                {"vendor_key": "gas", "line_key": "shared", "amount": 70},
             ],
             app.canteen_extra.DEFAULT_VENDORS,
         )
         self.assertEqual(totals["pork_cost"], 400)
         self.assertEqual(totals["taiwan_food"], 480)
         self.assertEqual(totals["halal_food"], 200)
-        self.assertEqual([vendor["name"] for vendor in app.canteen_extra.DEFAULT_VENDORS], ["青菜商", "冷凍貨商", "豬肉商", "青菜商", "冷凍商"])
+        self.assertEqual(totals["rice_cost"], 999)
+        self.assertEqual(totals["grocery_cost"], 50)
+        self.assertEqual(totals["gas_cost"], 70)
+        self.assertEqual([vendor["name"] for vendor in app.canteen_extra.DEFAULT_VENDORS], ["青菜商", "冷凍貨商", "豬肉商", "青菜商", "冷凍商", "調味品商", "米商", "瓦斯"])
 
     def test_vendor_amount_requires_receipt_then_can_correct(self):
         with self.assertRaises(ValueError):
