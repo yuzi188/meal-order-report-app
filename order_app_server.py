@@ -836,6 +836,25 @@ def init_db():
             conn.execute("ALTER TABLE inventory ADD COLUMN last_price REAL NOT NULL DEFAULT 0")
         if "source" not in inventory_columns:
             conn.execute("ALTER TABLE inventory ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'")
+        reset_row = conn.execute("SELECT value FROM app_settings WHERE key = 'fixed_reports_reset_v1'").fetchone()
+        if not reset_row:
+            now = datetime.now().isoformat(timespec="seconds")
+            conn.execute(
+                """
+                INSERT INTO app_settings (key, value, updated_at)
+                VALUES ('fixed_reports', '[]', ?)
+                ON CONFLICT(key) DO UPDATE SET value = '[]', updated_at = excluded.updated_at
+                """,
+                (now,),
+            )
+            conn.execute(
+                """
+                INSERT INTO app_settings (key, value, updated_at)
+                VALUES ('fixed_reports_reset_v1', '1', ?)
+                ON CONFLICT(key) DO UPDATE SET value = '1', updated_at = excluded.updated_at
+                """,
+                (now,),
+            )
 
 
 def get_setting(key):
@@ -860,36 +879,47 @@ def set_setting(key, value):
         )
 
 
-def fixed_reports_config():
-    defaults = json.loads(json.dumps(FIXED_REPORTS, ensure_ascii=False))
-    stored = get_setting("fixed_reports")
-    if not stored:
-        return defaults
-    try:
-        reports = json.loads(stored)
-    except Exception:
-        return defaults
-    if not isinstance(reports, list):
-        return defaults
-    default_by_key = {
-        (rule.get("unit"), rule.get("location"), rule.get("cuisine")): rule
-        for rule in defaults
-    }
-    existing_keys = set()
-    for rule in reports:
-        key = (rule.get("unit"), rule.get("location"), rule.get("cuisine"))
-        existing_keys.add(key)
-        default_rule = default_by_key.get(key)
-        if not default_rule:
-            continue
-        for field in ["beef_notes", "active_from", "active_until"]:
-            if field in default_rule and field not in rule:
-                rule[field] = default_rule[field]
-    for rule in defaults:
-        key = (rule.get("unit"), rule.get("location"), rule.get("cuisine"))
-        if key not in existing_keys:
-            reports.append(rule)
+def empty_fixed_reports():
+    reports = []
+    for unit in FIXED_REPORT_UNITS:
+        for cuisine in CUISINES:
+            reports.append({"unit": unit, "location": "食堂", "cuisine": cuisine, "counts": {}})
     return reports
+
+
+def fixed_reports_config():
+    stored = get_setting("fixed_reports")
+    reports = []
+    if stored:
+        try:
+            parsed = json.loads(stored)
+            if isinstance(parsed, list):
+                reports = parsed
+        except Exception:
+            reports = []
+    allowed_units = set(FIXED_REPORT_UNITS)
+    cleaned = []
+    seen = set()
+    for rule in reports:
+        unit = str(rule.get("unit") or "").strip()
+        cuisine = normalize_cuisine(rule.get("cuisine"))
+        if unit not in allowed_units or cuisine not in CUISINES:
+            continue
+        key = (unit, cuisine)
+        if key in seen:
+            continue
+        seen.add(key)
+        counts = {}
+        for meal in MEAL_KEYS:
+            value = int((rule.get("counts") or {}).get(meal) or 0)
+            if value > 0:
+                counts[meal] = value
+        cleaned.append({"unit": unit, "location": "食堂", "cuisine": cuisine, "counts": counts})
+    for rule in empty_fixed_reports():
+        key = (rule["unit"], rule["cuisine"])
+        if key not in seen:
+            cleaned.append(rule)
+    return cleaned
 
 
 def save_fixed_reports_config(reports):

@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -166,6 +167,20 @@ class BishkekTests(unittest.TestCase):
         self.assertEqual(item["inbound_qty"], 6)
         self.assertEqual(item["remaining_qty"], 2)
         self.assertEqual(item["status"], "快沒了")
+
+    def test_fixed_reports_start_cleared(self):
+        app.set_setting(
+            "fixed_reports",
+            json.dumps([{"unit": "1001", "location": "部門現場", "cuisine": "taiwan", "counts": {"lunch": 40}}], ensure_ascii=False),
+        )
+        app.set_setting("fixed_reports_reset_v1", "")
+        with app.extra_db() as conn:
+            conn.execute("DELETE FROM app_settings WHERE key = 'fixed_reports_reset_v1'")
+        app.init_db()
+        reports = app.fixed_reports_config()
+        self.assertTrue(reports)
+        self.assertTrue(all(not rule.get("counts") for rule in reports))
+        self.assertEqual({rule["unit"] for rule in reports}, set(app.FIXED_REPORT_UNITS))
 
     def test_bot_parse(self):
         payload = app.parse_bot_3f_report("一廠\n午餐 清真 10 台灣 4")
