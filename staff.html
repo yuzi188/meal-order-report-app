@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>員工頁</title>
+  <style>
+    :root { font-family: system-ui, "Noto Sans TC", sans-serif; color: #f6f3e7; background: #080b10; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #080b10; }
+    .app { max-width: 720px; margin: 0 auto; padding: 16px; }
+    h1, h2 { margin: 0 0 12px; }
+    .panel { background: #111720; border: 1px solid #29313d; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+    label { display: block; color: #aeb7c2; font-size: 13px; margin-bottom: 4px; }
+    input, select, textarea, button { font: inherit; width: 100%; margin-bottom: 8px; }
+    input, select, textarea { background: #0d121a; color: #f6f3e7; border: 1px solid #29313d; border-radius: 8px; padding: 8px; }
+    button { background: #f5c84b; color: #1b1403; border: 0; border-radius: 8px; padding: 10px; font-weight: 700; }
+    button.ghost { background: #171d26; color: #f6f3e7; border: 1px solid #29313d; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .tabs button { width: auto; background: #171d26; color: #f6f3e7; }
+    .tabs button.active { background: #f5c84b; color: #1b1403; }
+    .status { min-height: 20px; color: #7bd88f; }
+    .status.err { color: #ff8a65; }
+    .muted { color: #aeb7c2; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <h1>員工頁</h1>
+    <section class="panel" id="loginPanel">
+      <h2>登入</h2>
+      <label>帳號</label>
+      <input id="username" autocomplete="username">
+      <label>密碼</label>
+      <input id="password" type="password" autocomplete="current-password">
+      <button type="button" id="loginBtn">登入</button>
+      <p class="status" id="loginStatus"></p>
+    </section>
+
+    <section id="appPanel" hidden>
+      <p class="muted" id="whoami"></p>
+      <div class="tabs">
+        <button type="button" class="active" data-tab="clock">打卡</button>
+        <button type="button" data-tab="seasoning">調味品盤點</button>
+        <button type="button" data-tab="leave">排休假</button>
+        <button type="button" data-tab="advance">借支申請</button>
+        <button type="button" data-tab="cleaning">每週清潔</button>
+        <button type="button" class="ghost" id="logoutBtn">登出</button>
+      </div>
+      <p class="status" id="status"></p>
+
+      <section class="panel" data-panel="clock">
+        <h2>打卡</h2>
+        <p class="muted">請到現場掃描固定 QR。主管在公司看得到有沒有來。</p>
+        <p id="clockInfo"></p>
+        <button type="button" id="clockInBtn">上班打卡</button>
+        <button type="button" id="clockOutBtn">下班打卡</button>
+      </section>
+
+      <section class="panel" data-panel="seasoning" hidden>
+        <h2>調味品盤點</h2>
+        <p class="muted">不用記每次拿取。看剩餘量即可，忘記了下次盤點會校正。</p>
+        <div id="seasoningList"></div>
+      </section>
+
+      <section class="panel" data-panel="leave" hidden>
+        <h2>排休假申請</h2>
+        <label>開始日期</label>
+        <input id="leaveStart" type="date">
+        <label>結束日期</label>
+        <input id="leaveEnd" type="date">
+        <label>類型</label>
+        <select id="leaveType"><option>休假</option><option>病假</option><option>事假</option></select>
+        <label>原因</label>
+        <textarea id="leaveReason" rows="2"></textarea>
+        <button type="button" id="leaveBtn">送出申請</button>
+        <div id="leaveList"></div>
+      </section>
+
+      <section class="panel" data-panel="advance" hidden>
+        <h2>借支申請</h2>
+        <label>金額 USD</label>
+        <input id="advanceAmount" type="number" min="1" step="1">
+        <label>原因</label>
+        <textarea id="advanceReason" rows="2"></textarea>
+        <button type="button" id="advanceBtn">送出申請</button>
+        <div id="advanceList"></div>
+      </section>
+
+      <section class="panel" data-panel="cleaning" hidden>
+        <h2>每週清潔打掃</h2>
+        <p class="muted">每個區域打掃完都要拍照上傳。</p>
+        <div id="cleaningList"></div>
+      </section>
+    </section>
+  </main>
+  <script>
+    const qrToken = new URLSearchParams(location.search).get("qr") || sessionStorage.getItem("clockQr") || "";
+    if (qrToken) sessionStorage.setItem("clockQr", qrToken);
+    let home = null;
+
+    function setStatus(text, bad) {
+      const el = document.getElementById("status");
+      el.textContent = text || "";
+      el.className = "status" + (bad ? " err" : "");
+    }
+
+    async function api(path, options) {
+      const res = await fetch(path, Object.assign({ cache: "no-store", credentials: "same-origin" }, options || {}));
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "操作失敗");
+      return data;
+    }
+
+    function showApp(loggedIn) {
+      document.getElementById("loginPanel").hidden = loggedIn;
+      document.getElementById("appPanel").hidden = !loggedIn;
+    }
+
+    function renderHome() {
+      if (!home) return;
+      document.getElementById("whoami").textContent = `${home.staff.name}（${home.staff.username}）`;
+      const att = home.attendance || {};
+      const roster = home.roster || {};
+      document.getElementById("clockInfo").textContent =
+        `今天 ${home.today}　上班 ${att.clock_in || "未打"}　下班 ${att.clock_out || "未打"}` +
+        (roster.leave_type ? `　排班：${roster.leave_type}` : "　排班：上班");
+      const items = (home.seasoning && home.seasoning.items) || [];
+      document.getElementById("seasoningList").innerHTML = items.length ? items.map(item => `
+        <div class="panel" data-seasoning-item="${item.name}">
+          <strong>${item.name}</strong>
+          <div class="muted">入庫 ${item.inbound_qty || 0} ${item.unit || ""}　上次剩餘 ${item.remaining_qty ?? "未盤點"}</div>
+          <label>還剩多少</label>
+          <input type="number" min="0" step="0.01" data-seasoning-qty value="${item.remaining_qty ?? ""}">
+          <select data-seasoning-status>
+            <option ${item.status === "還有" ? "selected" : ""}>還有</option>
+            <option ${item.status === "快沒了" ? "selected" : ""}>快沒了</option>
+            <option ${item.status === "沒了" ? "selected" : ""}>沒了</option>
+          </select>
+          <button type="button" data-save-seasoning="${item.name}">送出盤點</button>
+        </div>
+      `).join("") : "<p class='muted'>目前沒有調味品入庫紀錄。</p>";
+      document.getElementById("leaveList").innerHTML = (home.leaves || []).map(row =>
+        `<p>${row.start_date} ~ ${row.end_date} ${row.leave_type}　${row.status}</p>`
+      ).join("") || "<p class='muted'>還沒有休假申請。</p>";
+      document.getElementById("advanceList").innerHTML = (home.advances || []).map(row =>
+        `<p>USD ${row.amount_usd}　${row.reason || ""}　${row.status}</p>`
+      ).join("") || "<p class='muted'>還沒有借支申請。</p>";
+      const logs = Object.fromEntries((home.cleaning_logs || []).map(row => [row.area_id, row]));
+      document.getElementById("cleaningList").innerHTML = (home.areas || []).map(area => {
+        const log = logs[area.id];
+        return `<div class="panel">
+          <strong>${area.name}</strong>
+          <div class="muted">${log ? "本週已上傳" : "本週尚未上傳"}</div>
+          <input type="file" accept="image/*" capture="environment" data-clean-photo="${area.id}">
+          <button type="button" data-save-clean="${area.id}">上傳照片</button>
+        </div>`;
+      }).join("");
+    }
+
+    async function loadHome() {
+      home = await api("/api/staff/home");
+      showApp(true);
+      renderHome();
+    }
+
+    document.getElementById("loginBtn").onclick = async () => {
+      try {
+        await api("/api/staff/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            username: document.getElementById("username").value,
+            password: document.getElementById("password").value
+          })
+        });
+        await loadHome();
+      } catch (err) {
+        document.getElementById("loginStatus").textContent = err.message;
+        document.getElementById("loginStatus").className = "status err";
+      }
+    };
+    document.getElementById("logoutBtn").onclick = async () => {
+      await api("/api/staff/logout", { method: "POST" });
+      home = null;
+      showApp(false);
+    };
+    document.querySelectorAll("[data-tab]").forEach(button => {
+      button.onclick = () => {
+        document.querySelectorAll("[data-tab]").forEach(item => item.classList.toggle("active", item === button));
+        document.querySelectorAll("[data-panel]").forEach(panel => {
+          panel.hidden = panel.dataset.panel !== button.dataset.tab;
+        });
+      };
+    });
+    document.getElementById("clockInBtn").onclick = () => api("/api/staff/clock", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ qr: qrToken, action: "in" })
+    }).then(data => { home = data; renderHome(); setStatus("已打上班卡"); }).catch(err => setStatus(err.message, true));
+    document.getElementById("clockOutBtn").onclick = () => api("/api/staff/clock", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ qr: qrToken, action: "out" })
+    }).then(data => { home = data; renderHome(); setStatus("已打下班卡"); }).catch(err => setStatus(err.message, true));
+    document.getElementById("leaveBtn").onclick = () => api("/api/staff/leave", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        start_date: document.getElementById("leaveStart").value,
+        end_date: document.getElementById("leaveEnd").value,
+        leave_type: document.getElementById("leaveType").value,
+        reason: document.getElementById("leaveReason").value
+      })
+    }).then(data => { home = data; renderHome(); setStatus("休假申請已送出"); }).catch(err => setStatus(err.message, true));
+    document.getElementById("advanceBtn").onclick = () => api("/api/staff/advance", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        amount_usd: Number(document.getElementById("advanceAmount").value || 0),
+        reason: document.getElementById("advanceReason").value
+      })
+    }).then(data => { home = data; renderHome(); setStatus("借支申請已送出"); }).catch(err => setStatus(err.message, true));
+    document.addEventListener("click", event => {
+      const seasoningButton = event.target.closest("[data-save-seasoning]");
+      if (seasoningButton) {
+        const box = seasoningButton.closest("[data-seasoning-item]");
+        api("/api/staff/seasoning-count", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            item_name: seasoningButton.dataset.saveSeasoning,
+            remaining_qty: box.querySelector("[data-seasoning-qty]").value,
+            status: box.querySelector("[data-seasoning-status]").value
+          })
+        }).then(data => { home = data; renderHome(); setStatus("已記錄調味品剩餘"); }).catch(err => setStatus(err.message, true));
+      }
+      const cleanButton = event.target.closest("[data-save-clean]");
+      if (cleanButton) {
+        const areaId = cleanButton.dataset.saveClean;
+        const file = document.querySelector(`[data-clean-photo="${areaId}"]`).files[0];
+        if (!file) { setStatus("請先拍照", true); return; }
+        const form = new FormData();
+        form.append("area_id", areaId);
+        form.append("photo", file);
+        api("/api/staff/cleaning", { method: "POST", body: form })
+          .then(data => { home = data; renderHome(); setStatus("清潔照片已上傳"); })
+          .catch(err => setStatus(err.message, true));
+      }
+    });
+    api("/api/staff/session").then(data => data.authenticated ? loadHome() : showApp(false)).catch(() => showApp(false));
+  </script>
+</body>
+</html>

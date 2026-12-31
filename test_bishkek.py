@@ -34,8 +34,8 @@ class BishkekTests(unittest.TestCase):
             "date": tomorrow,
             "unit": "一廠",
             "entries": [
-                {"meal_key": "lunch", "cuisine": "halal", "count": 8, "delivery_location": "食堂", "line_key": "lunch-halal"},
-                {"meal_key": "lunch", "cuisine": "taiwan", "count": 3, "delivery_location": "食堂", "line_key": "lunch-taiwan"},
+                {"meal_key": "lunch", "cuisine": "halal", "count": 8, "delivery_location": "2F清真餐", "line_key": "lunch-halal"},
+                {"meal_key": "lunch", "cuisine": "taiwan", "count": 3, "delivery_location": "2F台灣餐", "line_key": "lunch-taiwan"},
             ],
         }
         saved = app.save_report(payload)
@@ -189,6 +189,32 @@ class BishkekTests(unittest.TestCase):
         counts = {(e["meal_key"], e["cuisine"]): e["count"] for e in payload["entries"]}
         self.assertEqual(counts[("lunch", "halal")], 10)
         self.assertEqual(counts[("lunch", "taiwan")], 4)
+
+    def test_delivery_locations_and_staff_portal(self):
+        self.assertEqual(app.DELIVERY_LOCATIONS, ["2F台灣餐", "2F清真餐", "宿舍便當"])
+        with self.assertRaises(ValueError):
+            app.save_report({
+                "date": app.tomorrow_key(),
+                "unit": "一廠",
+                "entries": [{"meal_key": "lunch", "cuisine": "taiwan", "count": 2, "delivery_location": "2F清真餐"}],
+            })
+        created = app.extra_admin_post("/api/admin/hr", {"name": "測試員工", "role": "廚工"})
+        account = created["new_account"]
+        self.assertTrue(account["username"])
+        self.assertTrue(account["password"])
+        staff = app.login_staff(account["username"], account["password"])
+        token = app.clock_qr_token()
+        with self.assertRaises(ValueError):
+            app.staff_clock(staff["staff_id"], "bad-token", "in")
+        home = app.staff_clock(staff["staff_id"], token, "in")
+        self.assertTrue(home["attendance"]["clock_in"])
+        home = app.save_leave_request(staff["staff_id"], {"start_date": app.today_key(), "end_date": app.today_key(), "leave_type": "休假"})
+        self.assertEqual(home["leaves"][0]["status"], "pending")
+        home = app.save_advance_request(staff["staff_id"], {"amount_usd": 20, "reason": "家用"})
+        self.assertEqual(home["advances"][0]["amount_usd"], 20)
+        areas = app.extra_admin_get("/api/admin/cleaning", {})
+        self.assertGreaterEqual(len(areas["areas"]), 6)
+        self.assertIsNone(app.extra_admin_get("/api/admin/billing", {}))
 
 
 if __name__ == "__main__":

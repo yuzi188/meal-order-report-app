@@ -298,7 +298,7 @@
       <button type="button" class="tab" data-view-tab="feedback">評價反饋</button>
       <button type="button" class="tab" data-view-tab="opinion">年度意見</button>
       <button type="button" class="tab" data-view-tab="wish">許願清單</button>
-      <button type="button" class="tab" data-view-tab="seasoning">調味品盤點</button>
+      <button type="button" class="tab" data-view-tab="seasoning">員工頁</button>
     </section>
 
     <section class="app-view" data-view-panel="orders">
@@ -351,10 +351,9 @@
 
     <section class="app-view" data-view-panel="seasoning" hidden>
       <section class="form-panel">
-        <h2>調味品盤點</h2>
-        <p>不用記每次拿取。收工或每週看一次剩餘即可，忘記了下次盤點會校正。</p>
-        <div id="seasoningList">讀取中...</div>
-        <p class="status" id="seasoningStatus"></p>
+        <h2>員工頁</h2>
+        <p>打卡、調味品盤點、排休假、借支、每週清潔，請登入員工頁。這裡只給員工自己的帳號使用。</p>
+        <p><a href="/staff">打開員工登入頁</a></p>
       </section>
     </section>
 
@@ -653,29 +652,6 @@
       document.querySelectorAll("[data-view-panel]").forEach(panel => {
         panel.hidden = panel.dataset.viewPanel !== view;
       });
-      if (view === "seasoning") loadSeasoningStock().catch(err => setPanelStatus("seasoningStatus", err.message, "err"));
-    }
-
-    async function loadSeasoningStock() {
-      const res = await fetch("/api/seasoning-stock", { cache: "no-store" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "調味品讀取失敗");
-      const items = data.items || [];
-      document.getElementById("seasoningList").innerHTML = items.length ? items.map(item => `
-        <div class="form-panel" data-seasoning-item="${escapeHtml(item.name)}">
-          <strong>${escapeHtml(item.name)}</strong>
-          <div>入庫 ${item.inbound_qty} ${escapeHtml(item.unit || "")}　上次剩餘 ${item.remaining_qty ?? "未盤點"}</div>
-          <label>剩餘數量</label>
-          <input type="number" min="0" step="0.01" data-seasoning-qty value="${item.remaining_qty ?? ""}">
-          <label>狀態</label>
-          <select data-seasoning-status>
-            <option value="還有" ${item.status === "還有" ? "selected" : ""}>還有</option>
-            <option value="快沒了" ${item.status === "快沒了" ? "selected" : ""}>快沒了</option>
-            <option value="沒了" ${item.status === "沒了" ? "selected" : ""}>沒了</option>
-          </select>
-          <button type="button" class="primary" data-save-seasoning="${escapeHtml(item.name)}">送出盤點</button>
-        </div>
-      `).join("") : "<p>還沒有調味品收據。請先在後台每日輸入上傳調味品商收據。</p>";
     }
 
     function escapeHtml(value) {
@@ -777,7 +753,7 @@
     }
 
     function locationButtons(selected, mealKey = activeMeal) {
-      const choices = visibleLocations(mealKey).concat(["不吃牛", "不吃豬", "不吃海鮮"].filter(x => !visibleLocations(mealKey).includes(x)));
+      const choices = visibleLocations(mealKey);
       return choices.map(x => `
         <button type="button" class="location-option ${x === selected ? "active" : ""}" data-location-choice="${escapeHtml(x)}">${escapeHtml(x)}</button>
       `).join("");
@@ -793,9 +769,13 @@
     }
 
     function visibleLocations(mealKey = activeMeal) {
-      const base = unitDeliveryLocations[activeDepartment] || (deliveryLocations.length ? [deliveryLocations[0]] : []);
-      const extra = restrictionLocationsForMeal(mealKey).filter(location => !base.includes(location));
-      return base.concat(extra);
+      return unitDeliveryLocations[activeDepartment] || (deliveryLocations.length ? deliveryLocations : ["2F台灣餐", "2F清真餐", "宿舍便當"]);
+    }
+
+    function cuisineAllowed(location, cuisine) {
+      if (location === "2F台灣餐") return cuisine === "taiwan";
+      if (location === "2F清真餐") return cuisine === "halal";
+      return true;
     }
 
     function lineTemplate(mealKey, lineIndex, taiwanCount = 0, healthyCount = 0, cambodiaCount = 0, location = "") {
@@ -808,8 +788,8 @@
             <button type="button" class="location-button" data-toggle-location>${escapeHtml(selectedLocation)}</button>
             <div class="location-panel">${locationButtons(selectedLocation, mealKey)}</div>
           </td>
-          <td><input class="count-input" type="number" min="0" step="1" inputmode="numeric" data-field="taiwan_count" value="${taiwanCount}"></td>
-          <td><input class="count-input" type="number" min="0" step="1" inputmode="numeric" data-field="cambodia_count" value="${cambodiaCount}"></td>
+          <td><input class="count-input" type="number" min="0" step="1" inputmode="numeric" data-field="taiwan_count" value="${cuisineAllowed(selectedLocation, "taiwan") ? taiwanCount : 0}" ${cuisineAllowed(selectedLocation, "taiwan") ? "" : "disabled"}></td>
+          <td><input class="count-input" type="number" min="0" step="1" inputmode="numeric" data-field="cambodia_count" value="${cuisineAllowed(selectedLocation, "halal") ? cambodiaCount : 0}" ${cuisineAllowed(selectedLocation, "halal") ? "" : "disabled"}></td>
           <td>${isRestrictionNote ? "" : `<button class="remove" type="button" data-remove-line>${t.del}</button>`}</td>
         </tr>
       `;
@@ -1159,10 +1139,10 @@
       document.querySelectorAll("[data-lines]").forEach(box => {
         const mealKey = box.dataset.lines;
         box.querySelectorAll(".line").forEach((line, index) => {
-          const taiwanCount = Number(line.querySelector('[data-field="taiwan_count"]').value || 0);
-          const healthyCount = 0;
-          const cambodiaCount = Number(line.querySelector('[data-field="cambodia_count"]').value || 0);
           const deliveryLocation = line.dataset.location || deliveryLocations[0] || "";
+          const taiwanCount = cuisineAllowed(deliveryLocation, "taiwan") ? Number(line.querySelector('[data-field="taiwan_count"]').value || 0) : 0;
+          const healthyCount = 0;
+          const cambodiaCount = cuisineAllowed(deliveryLocation, "halal") ? Number(line.querySelector('[data-field="cambodia_count"]').value || 0) : 0;
           if (taiwanCount > 0) {
             entries.push({
               meal_key: mealKey,
@@ -1276,24 +1256,6 @@
     document.addEventListener("click", event => {
       const viewTab = event.target.closest("[data-view-tab]")?.dataset.viewTab;
       if (viewTab) activateView(viewTab);
-      const seasoningButton = event.target.closest("[data-save-seasoning]");
-      if (seasoningButton) {
-        const box = seasoningButton.closest("[data-seasoning-item]");
-        fetch("/api/seasoning-count", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            item_name: seasoningButton.dataset.saveSeasoning,
-            remaining_qty: box.querySelector("[data-seasoning-qty]").value,
-            status: box.querySelector("[data-seasoning-status]").value,
-            unit: ""
-          })
-        }).then(res => res.json().then(data => {
-          if (!res.ok) throw new Error(data.error || "盤點失敗");
-          setPanelStatus("seasoningStatus", "已記錄調味品剩餘", "ok");
-          return loadSeasoningStock();
-        })).catch(err => setPanelStatus("seasoningStatus", err.message, "err"));
-      }
       const rating = event.target.closest("[data-rating]")?.dataset.rating;
       if (rating) {
         feedbackRating = Number(rating);
@@ -1330,6 +1292,12 @@
         line.querySelectorAll(".location-option").forEach(button => {
           button.classList.toggle("active", button.dataset.locationChoice === locationChoice);
         });
+        const taiwanInput = line.querySelector('[data-field="taiwan_count"]');
+        const halalInput = line.querySelector('[data-field="cambodia_count"]');
+        taiwanInput.disabled = !cuisineAllowed(locationChoice, "taiwan");
+        halalInput.disabled = !cuisineAllowed(locationChoice, "halal");
+        if (taiwanInput.disabled) taiwanInput.value = 0;
+        if (halalInput.disabled) halalInput.value = 0;
         line.classList.remove("open");
       }
       if (event.target.dataset.removeLine !== undefined) {
